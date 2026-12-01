@@ -42,6 +42,10 @@ node --check <file>           # 页面 JS 没有 lint / 测试，改完至少做
 | `renderer/nlp.js` | 中文自然语言解析 `parseQuick`（日期 / 时间 / 相对时间 / 重复 / 优先级）、`nextRepeatDue`、`repeatLabel`、`isRepeat`（重复规则改了要同步 data.rs） |
 | `renderer/break.*` | 强制休息全屏窗口：壁纸、倒计时、按住 Shift 解锁 |
 | `renderer/quick.*` | 速记窗口：一行一条、Tab 调 AI 拆解；剪贴板速记时带入复制的文字 |
+| `renderer/week.js` | 日历的周视图（时间网格、专注块 blocks） |
+| `renderer/chat.*` | 聊天窗口（取代速记框）：/task、/focus、AI 聊天、语音 |
+| `renderer/i18n.js` `i18n-en.js` | 中 / 英界面 + 学生 / 上班族说法。页面里直接写中文；`T('中文原文', {占位符})` 按语言 / 身份换，`i18n-en.js` 是英文对照表（键 = 中文原文，可带 `{占位符}` 匹配拼接出来的文字，占位符里的中文会再查一次）。英文 / 上班族模式下有 MutationObserver 自动替换后来塞进页面的文字和 title / placeholder；用户自己写的内容（任务标题、聊天里自己的话）加 `data-noi18n` 不翻。新界面文字：在 `i18n-en.js` 加一行英文 |
+| `renderer/persona.default.en.json` | 英文默认台词。英文模式读每套秘书的 `persona.en.json`（名字、emoji 沿用 `persona.json`） |
 | `renderer/persona.default.json` | 秘书人设默认值：名字、称呼、emoji、好感度等级名、全部台词（编译时嵌进 exe）。角色文件夹里的 `persona.json` 覆盖它 |
 | `renderer/manager.*` | 管理窗口（风格参考 Vault：左侧栏 + 悬浮磨砂标题栏 + 面板）：视图 list / cal / tt / me（我的专属秘书）/ set（设置），`setView(v, tab)` 切换；任务表单（标题智能识别、重复）、列表、日历；设置页 = 首页（立绘居中，分类卡围成一圈慢慢转：`.orbit` 的 CSS 动画，悬停 / 窗口失焦 `body.still` / 减少动态效果时停，窄窗口改成网格）→ `showSetCat(id)` 进分类（顶部方形标签栏 + 单栏），内容由 `SET_ROWS` / `SET_CATS` 生成；我的专属秘书 = 秘书们卡片 + 下面全部区块的两列网格（`.me-grid`） |
 | `CUSTOMIZE.md` | 所有可自定义的地方（名字、立绘、台词、配色、秘书包、图标、设置键名）。界面里可自定义的地方带 `.cz` 小标签，改了自定义点要同步这份文档 |

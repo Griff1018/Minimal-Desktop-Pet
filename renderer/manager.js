@@ -329,7 +329,9 @@ function taskRow(t) {
   const row = el('div', `task p${t.priority}` + (t.done ? ' done' : ''));
   row.append(el('div', 'bar'));
   const body = el('div', 'body');
-  body.append(el('div', 'text ttl', taskTitle(t)));
+  const ttl = el('div', 'text ttl', taskTitle(t));
+  ttl.dataset.noi18n = ''; // 用户自己写的标题，不翻译
+  body.append(ttl);
   if (taskBody(t)) body.append(el('div', 'sub', taskBody(t)));
   if (t.due) {
     const rep = t.repeat ? ` · 🔁 ${repeatLabel(t.repeat)}${t.doneCount ? `（已打卡 ${t.doneCount} 次）` : ''}` : '';
@@ -381,12 +383,39 @@ function taskRow(t) {
 }
 
 // ---------- 列表 ----------
+// 待办的筛选：全部 / 今天 / 逾期 / 高优先级 / 重复
+let listFilter = 'all';
+const LIST_FILTERS = [
+  ['all', '全部', () => true],
+  ['today', '今天', (t) => t.due && t.due.slice(0, 10) <= dayKey(new Date())],
+  ['over', '逾期', isOverdue],
+  ['high', '高优先级', (t) => t.priority === 3],
+  ['repeat', '重复', (t) => !!t.repeat],
+];
 function renderList() {
   const list = $('list');
   list.replaceChildren();
   const showDone = tab === 'done';
-  const items = tasks.filter((t) => t.done === showDone);
+  let items = tasks.filter((t) => t.done === showDone);
   $('btnClear').hidden = !(showDone && items.length);
+  const fbox = $('listFilter');
+  fbox.hidden = showDone || !items.length;
+  if (!showDone) {
+    fbox.replaceChildren(
+      ...LIST_FILTERS.map(([id, name, fn]) => {
+        const n = items.filter(fn).length;
+        const b = el('button', listFilter === id ? 'on' : '', T(name));
+        b.append(el('i', '', String(n)));
+        b.hidden = id !== 'all' && !n && listFilter !== id;
+        b.onclick = () => {
+          listFilter = id;
+          renderList();
+        };
+        return b;
+      }),
+    );
+    items = items.filter(LIST_FILTERS.find((f) => f[0] === listFilter)[2]);
+  }
   if (!items.length) {
     list.append(el('div', 'empty', showDone ? '还没有完成的事项' : '没有待办事项 🎉'));
     return;
@@ -711,7 +740,10 @@ function syncChrome() {
     x.classList.toggle('on', x.dataset.view === view && (!x.dataset.tab || x.dataset.tab === tab)));
   $('viewTitle').textContent = view === 'list' ? (tab === 'done' ? '已完成' : '待办') : T(VIEW_TITLE[view]);
   let sub = '';
-  if (view === 'list' && tab !== 'done') sub = pending.length ? `${pending.length} 项待办` + (over ? ` · ${over} 项已逾期` : '') : '全部清空';
+  if (view === 'list' && tab !== 'done') {
+    const today = pending.filter((t) => t.due && t.due.slice(0, 10) === dayKey(new Date()) && !isOverdue(t)).length;
+    sub = pending.length ? [T('{n} 项待办', { n: pending.length }), over ? T('{n} 项已逾期', { n: over }) : '', today ? T('{n} 项今天截止', { n: today }) : ''].filter(Boolean).join(' · ') : T('全部完成啦');
+  }
   else if (view === 'list') sub = `${tasks.length - pending.length} 项`;
   else if (view === 'me') sub = '名字 · 立绘 · 台词 · 配色';
   else if (view === 'set') sub = setCat ? SET_CATS.find((c) => c.id === setCat).name : '选一个分类';
@@ -780,7 +812,7 @@ const SET_ROWS = {
   interactEnabled: { label: '💕 互动', desc: '摸头、晃晕、投喂、跟着音乐晃', type: ON_OFF },
   typingReact: { label: '打字时跟着拍爪', desc: '只知道“有按键”，不记录按了什么', type: ON_OFF },
   watchApps: { label: '对你在用的软件说一句', desc: '只读窗口标题，不截屏', type: ON_OFF },
-  quickAddKey: { label: '速记窗口', desc: '如 Ctrl+Alt+Space，清空 = 不用', type: 'text', hk: true },
+  quickAddKey: { label: '聊天窗口', desc: '如 Ctrl+Alt+Space，清空 = 不用', type: 'text', hk: true },
   toggleKey: { label: '显示 / 收起任务对话框', type: 'text', hk: true },
   clipKey: { label: '剪贴板 → 任务', desc: '复制群通知后按一下', type: 'text', hk: true },
   aiProvider: { label: '拆成多条任务', desc: '速记框里按 Tab', type: 'select', options: [['off', '关闭（只用内置识别）'], ['ollama', '本机 Ollama'], ['api', '在线 API（预留）', true]] },
@@ -796,7 +828,7 @@ const SET_CATS = [
       { title: '我', rows: ['userMode', 'lang'] },
       { title: '外观', rows: ['bubbleTheme', 'petHeight'] },
       { title: '提醒', rows: ['dueLeads', 'eyeMinutes', 'waterMinutes', 'forceBreak'] },
-      { title: '速记', rows: ['quickAddKey'] },
+      { title: '聊天', rows: ['quickAddKey'] },
     ] },
   { id: 'remind', icon: '⏰', name: '提醒', about: '截止、上课、逾期什么时候提醒，怎么提醒',
     sum: (s) => T('截止前 {a} 分 · 上课前 {b} 分 · 死缠烂打 {c}', { a: s.dueLeads || '—', b: s.courseLead, c: s.nagMinutes ? s.nagMinutes + ' 分' : '关' }),
@@ -851,11 +883,11 @@ function setRowHtml(k) {
   const hk = r.hk ? `<small class="hk" data-hk="${k}"></small>` : '';
   return `<div class="set-row${r.wide ? ' wide' : ''}"><div class="sr-l">${r.label}${desc}${hk}</div>${ctl}</div>`;
 }
-// 首页一圈分类卡（设置页、我的专属秘书共用）：从正上方开始顺时针均匀排开，整圈慢慢转
+// 设置首页：分类列表，每行 = 图标 + 名字 + 当前设置的摘要
 function buildOrbit(orbitEl, tabsEl, cats, sumAttr) {
-  orbitEl.innerHTML = cats.map((c, i) =>
-    `<div class="orbit-slot" style="--a: ${-90 + (360 / cats.length) * i}deg"><button class="hub-tile" data-cat="${c.id}"><span class="ht-ico">${c.icon}</span>` +
-    `<span class="ht-txt"><b>${c.name}</b><small ${sumAttr}="${c.id}"></small></span></button></div>`).join('');
+  orbitEl.innerHTML = cats.map((c) =>
+    `<button class="set-cat-row" data-cat="${c.id}"><span class="ht-ico">${c.icon}</span>` +
+    `<span class="ht-txt"><b>${c.name}</b><small ${sumAttr}="${c.id}"></small></span><span class="chev">›</span></button>`).join('');
   tabsEl.innerHTML = '<button class="back" data-cat="">← 全部</button>' + cats.map((c) => `<button data-cat="${c.id}">${c.icon} ${c.name}</button>`).join('');
 }
 buildOrbit($('setOrbit'), $('setTabs'), SET_CATS, 'data-sum');
@@ -873,7 +905,7 @@ function showSetCat(id) {
   $('scroller').scrollTop = 0;
   if (view === 'set') syncChrome();
 }
-document.querySelectorAll('#setOrbit .hub-tile, #setTabs button').forEach((b) => (b.onclick = () => showSetCat(b.dataset.cat)));
+document.querySelectorAll('#setOrbit .set-cat-row, #setTabs button').forEach((b) => (b.onclick = () => showSetCat(b.dataset.cat)));
 
 const HK_TEXT = { busy: '⚠ 被别的软件占用了', invalid: '⚠ 写法不对' };
 let settings = {}; // 最近一次的设置（专注弹窗等要用）
@@ -900,30 +932,28 @@ document.addEventListener('change', (e) => {
   window.api.setSettings({ [k]: e.target.type === 'checkbox' ? String(e.target.checked) : e.target.value });
 });
 let meSprites = {};
-let mePersona = {};
-// 设置首页中间的立绘：当前秘书的 idle 图，没有就用 emoji
-function renderHubSprite(sp) {
-  meSprites = sp || {};
-  const url = (meSprites.idle || [])[0] || (meSprites.happy || [])[0] || (meSprites.talk || [])[0];
-  document.querySelectorAll('.hub-sprite').forEach((img) => {
-    img.hidden = !url;
-    if (url) img.src = url;
+// 我的专属秘书 → 立绘：每个状态显示第一张图、有几张；缺图时说明会用哪张代替
+const STATE_FALLBACK = { talk: 'idle', urgent: 'idle', happy: 'idle', sleep: 'idle', drag: 'idle', type: 'idle', watch: 'idle', nudge: 'urgent', listen: 'talk' }; // 和 pet.js 的 resolveState 一致
+function renderStateGrid() {
+  document.querySelectorAll('#stateGrid > div').forEach((d) => {
+    const st = d.querySelector('b').textContent.trim();
+    if (!d.dataset.desc) d.dataset.desc = d.lastChild.nodeValue || '';
+    const imgs = Array.isArray(meSprites[st]) ? meSprites[st] : [];
+    const pic = el('div', 'st-pic');
+    if (imgs[0]) pic.style.backgroundImage = `url("${imgs[0]}")`;
+    else pic.textContent = '?';
+    const info = imgs.length ? el('small', '', T('{n} 张图', { n: imgs.length })) : el('small', 'miss', st === 'idle' ? T('缺图（必备）') : T('没有图 · 用 {s}', { s: STATE_FALLBACK[st] || 'idle' }));
+    const desc = el('span', '', d.dataset.desc);
+    const b = el('b', '', st);
+    d.replaceChildren(pic, b, desc, info);
   });
-  document.querySelectorAll('.hub-emoji').forEach((x) => (x.hidden = !!url));
 }
-window.api.getSprites().then(renderHubSprite);
-window.api.onSprites(renderHubSprite);
-function renderHubName(p) {
-  mePersona = p || {};
-  document.querySelectorAll('.hub-name').forEach((x) => (x.textContent = mePersona.name || ''));
-  document.querySelectorAll('.hub-emoji').forEach((x) => (x.textContent = (mePersona.emoji && mePersona.emoji.idle) || '😺'));
+function gotSprites(sp) {
+  meSprites = sp || {};
+  renderStateGrid();
 }
-window.api.getPersona().then(renderHubName);
-window.api.onPersona(renderHubName);
-// 窗口没在用的时候别转（省 CPU）
-addEventListener('blur', () => document.body.classList.add('still'));
-addEventListener('focus', () => document.body.classList.remove('still'));
-if (!document.hasFocus()) document.body.classList.add('still');
+window.api.getSprites().then(gotSprites);
+window.api.onSprites(gotSprites);
 
 // ---------- 我的专属秘书（名字 / 称呼 / 台词 / 秘书包） ----------
 function fillPersona(p) {

@@ -56,7 +56,7 @@ function taskCard(m) {
   const c = el('div', 'card' + (m.undone ? ' undone' : ''));
   c.append(el('div', 't', '📝 ' + m.task.title));
   const meta = el('div', 'meta');
-  meta.append(el('span', 'c-tag', m.task.due ? '📅 ' + nlpDescribe(new Date(m.task.due)) : '📅 不设截止'));
+  meta.append(el('span', 'c-tag', m.task.due ? '📅 ' + T(nlpDescribe(new Date(m.task.due))) : '📅 不设截止'));
   if (m.task.repeat) meta.append(el('span', 'c-tag', '🔁 ' + repeatLabel(m.task.repeat)));
   if (m.task.priority === 3) meta.append(el('span', 'c-tag', '🔴 高'));
   if (m.task.priority === 1) meta.append(el('span', 'c-tag', '🟢 低'));
@@ -88,6 +88,7 @@ function render() {
       continue;
     }
     const b = el('div', 'msg ' + (m.who === 'me' ? 'me' : 'pet') + (m.cmd ? ' cmd' : '') + (m.err ? ' err' : ''), m.text);
+    if (m.who === 'me' || m.ai) b.dataset.noi18n = ''; // 自己说的话、AI 的回复不翻译
     if (m.suggest && !m.used) {
       const acts = el('div', 'acts');
       const yes = el('button', 'chipbtn', '📝 记下来');
@@ -129,7 +130,7 @@ async function addTasks(text) {
   if (!items.length) return add({ who: 'pet', text: '要记什么呢？在 /task 后面写上内容就好～' });
   for (const t of items) {
     const task = await window.api.addTask({ title: t.title, text: t.note || '', priority: t.priority, due: t.due, repeat: t.repeat, source: 'chat' });
-    const when = t.due ? `（${nlpDescribe(new Date(t.due))}${t.repeat ? ' · 🔁 ' + repeatLabel(t.repeat) : ''}）` : '';
+    const when = t.due ? T('（{d}）', { d: T(nlpDescribe(new Date(t.due))) + (t.repeat ? ' · 🔁 ' + repeatLabel(t.repeat) : '') }) : '';
     add({ who: 'pet', text: L('added', { title: t.title, when }) || '记下啦' });
     add({ who: 'pet', kind: 'task', task: { id: task && task.id, title: t.title, due: t.due, repeat: t.repeat, priority: t.priority } });
   }
@@ -147,15 +148,15 @@ async function context() {
   tasks = await window.api.getTasks();
   const cs = await window.api.getCourses();
   const now = new Date();
-  const wd = '日一二三四五六'[now.getDay()];
-  const pend = tasks.filter((t) => !t.done).slice(0, 8).map((t) => `- ${taskTitle(t)}${t.due ? '（' + nlpDescribe(new Date(t.due)) + '截止）' : ''}`);
+  const wd = LANG === 'en' ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][now.getDay()] : '星期' + '日一二三四五六'[now.getDay()];
+  const pend = tasks.filter((t) => !t.done).slice(0, 8).map((t) => `- ${taskTitle(t)}${t.due ? T('（{d}截止）', { d: T(nlpDescribe(new Date(t.due))) }) : ''}`);
   const today = coursesOnDate(cs, dateToKey(now)).map((c) => `- ${c.start}-${c.end} ${c.name}`);
   return [
-    fillText(L('aiPrompt') || '你是{user}的桌面小秘书{name}。'),
-    `现在是 ${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}（星期${wd}）。`,
-    pend.length ? `${persona.userCall}的待办：\n${pend.join('\n')}` : `${persona.userCall}现在没有待办。`,
-    today.length ? `今天的日程：\n${today.join('\n')}` : '',
-    '用中文回复，口语化，一般不超过 3 句，不要用 markdown 和列表符号。如果对方让你记事，提醒他用 /task 开头。',
+    fillText(L('aiPrompt') || T('你是{user}的桌面小秘书{name}。')),
+    T('现在是 {d} {t}（{w}）。', { d: `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`, t: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`, w: wd }),
+    pend.length ? T('{u}的待办：\n{list}', { u: persona.userCall, list: pend.join('\n') }) : T('{u}现在没有待办。', { u: persona.userCall }),
+    today.length ? T('今天的日程：\n{list}', { list: today.join('\n') }) : '',
+    T('用中文回复，口语化，一般不超过 3 句，不要用 markdown 和列表符号。如果对方让你记事，提醒他用 /task 开头。'),
   ].filter(Boolean).join('\n\n');
 }
 async function chat(text) {
@@ -170,7 +171,7 @@ async function chat(text) {
   const r = await window.api.aiChat([{ role: 'system', content: await context() }, ...history]);
   setBusy(false);
   if (r.error) return add({ who: 'pet', err: true, text: L('chatAiError', { error: r.error }) || r.error });
-  add({ who: 'pet', text: r.text || '……', suggest: looksLikeTask ? text : undefined });
+  add({ who: 'pet', ai: true, text: r.text || '……', suggest: looksLikeTask ? text : undefined });
 }
 
 // /focus [分钟] [关键词]：开始专注（关键词匹配任务标题，没写就让宠物挑最该做的）；/focus stop 结束
@@ -214,7 +215,7 @@ async function send(raw) {
       saveLog();
       return greet();
     }
-    if (cmd === 'help') return add({ who: 'pet', text: COMMANDS.map((c) => `${c.cmd}  ${c.desc}`).join('\n') + '\n\n直接打字或按 🎤 说话就能聊天' + (aiOn() ? '' : '（聊天要先在设置里开启 AI）') });
+    if (cmd === 'help') return add({ who: 'pet', text: COMMANDS.map((c) => `${c.cmd}  ${T(c.desc)}`).join('\n') + T('\n\n直接打字或按 🎤 说话就能聊天') + (aiOn() ? '' : T('（聊天要先在设置里开启 AI）')) });
     return add({ who: 'pet', text: `不认识「/${cmd}」这个命令，输入 /help 看看有哪些～` });
   }
   add({ who: 'me', text });

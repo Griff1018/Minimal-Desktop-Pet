@@ -1,5 +1,5 @@
 // 任务详情渲染：对话框里的“聚焦”视图和独立的任务窗口共用
-const PRIORITY_LABEL = { 3: '高优先级', 2: '中优先级', 1: '低优先级' };
+const PRIORITY_LABEL = typeof i18nTable === 'function' ? i18nTable({ 3: '高优先级', 2: '中优先级', 1: '低优先级' }) : { 3: '高优先级', 2: '中优先级', 1: '低优先级' };
 
 // 标题 / 内容：新任务有 title 字段；旧任务只有 text，取第一行当标题、其余当内容
 function taskTitle(t) {
@@ -41,8 +41,14 @@ function renderTaskDetail(container, t, opts) {
   card.append(dEl('div', 'bar'));
   const main = dEl('div', 'd-main');
   main.append(dEl('div', 'd-pri', PRIORITY_LABEL[t.priority] + (t.done ? ' · 已完成' : '')));
-  main.append(dEl('div', 'd-title', taskTitle(t)));
-  if (taskBody(t)) main.append(dEl('div', 'd-text', taskBody(t)));
+  const dt = dEl('div', 'd-title', taskTitle(t));
+  dt.dataset.noi18n = ''; // 用户自己写的，不翻译
+  main.append(dt);
+  if (taskBody(t)) {
+    const tx = dEl('div', 'd-text', taskBody(t));
+    tx.dataset.noi18n = '';
+    main.append(tx);
+  }
   const overdue = !t.done && t.due && new Date(t.due).getTime() < Date.now();
   if (t.due) main.append(dEl('div', 'd-meta' + (overdue ? ' over' : ''), (overdue ? '已逾期 · 截止 ' : '截止 ') + dFmt(t.due)));
   main.append(dEl('div', 'd-meta', '创建于 ' + dFmt(t.createdAt) + (t.done && t.doneAt ? ' · 完成于 ' + dFmt(t.doneAt) : '')));

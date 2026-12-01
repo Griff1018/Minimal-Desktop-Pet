@@ -5,7 +5,7 @@
 //   el, pick, L；detail.js / course.js / nlp.js 的 taskTitle, coursesOnDate, dateToKey, hm2min, MODE_LABEL,
 //   nlpDescribe, REPEAT_LABEL
 // pet.js 调用这里的：careStart, careNext, careIsAway, careSettingsChanged, careOnData, careOnHover, careOnDragMove,
-//   careOnDrop, careOnMedia, careNextDueLine, careBondBadge
+//   careOnDrop, careOnMedia, careNextDueLine, careDndBadge
 //
 // 所有提醒都走 notify() 进同一个队列：一次只显示一条，按优先级先后；离开电脑时先攒着，回来再弹；
 // 免打扰时只放行最紧急的（到点 / 马上上课）。
@@ -282,7 +282,7 @@ function checkHealth(now) {
     healthLast[k] = now;
     const n = { key: 'h|' + k, kind: k, forceBreak: true, prio: PRIO.care, icon: h.icon, expires: now + 20 * MIN, text: L(k, { m: Math.round(beh.activeMs / MIN) }) };
     n.actions = [
-      { label: '做到啦 ✓', fn: () => { addBond(1, 'care', 6); burst('💖', 3); say('💖', L('careOk'), 1800); }, primary: true },
+      { label: '做到啦 ✓', fn: () => { burst('💖', 3); say('💖', L('careOk'), 1800); }, primary: true },
       { label: '等会儿', fn: () => snooze(n, 10)() },
     ];
     notify(n);
@@ -307,7 +307,6 @@ function onBreakEnd(r) {
   breakOn = null;
   if (n && n.kind && !n.test) resetHealth([n.kind], Date.now());
   if (r && r.reason === 'done') {
-    addBond(1, 'care', 6);
     burst('💖', 3);
     say('💖', L('careOk'), 2200);
   } else say('😤', L('breakSkip'), 3500);
@@ -402,36 +401,9 @@ function checkChatter(now) {
   notify({ key: 'chat', prio: PRIO.chat, icon: '💬', text: text || L('chat'), ms: 6000, expires: now + 2 * MIN });
 }
 
-// ---------- 6. 好感度：摸头、投喂、完成任务、照顾自己都会加 ----------
-const BOND_LV = [0, 10, 30, 60, 100, 160, 240, 350];
-const bondName = (lv) => (persona.bondNames && persona.bondNames[lv - 1]) || `Lv.${lv}`;
-let bond = careStore.get('bond', { pts: 0, day: '', daily: {} });
-const bondLevel = (pts) => BOND_LV.filter((x) => pts >= x).length; // 1 起
-function addBond(n, kind, dailyCap) {
-  if (bond.day !== todayKey()) {
-    bond.day = todayKey();
-    bond.daily = {};
-  }
-  const used = bond.daily[kind] || 0;
-  if (dailyCap && used >= dailyCap) return;
-  bond.daily[kind] = used + n;
-  const before = bondLevel(bond.pts);
-  bond.pts += n;
-  careStore.set('bond', bond);
-  const after = bondLevel(bond.pts);
-  if (after > before) {
-    notify({ key: 'lvup', prio: PRIO.nag, icon: '🎀', text: L('lvup', { lv: after, lvName: bondName(after) }), ms: 8000 });
-    burst('💖✨', 6);
-  }
-  if (bubbleVisible()) renderBubble();
-}
-function careBondBadge() {
-  const lv = bondLevel(bond.pts);
-  const s = el('span', 'bond', `❤ ${persona.name} · Lv.${lv} ${bondName(lv)}`);
-  const next = BOND_LV[lv];
-  s.title = `好感度 ${bond.pts}${next ? ` / 下一级 ${next}` : '（满级）'}\n摸头、投喂、完成任务、听话休息都会增加`;
-  if (dndOn()) s.append(el('span', 'dnd', ` · 🔕 到 ${hhmm(new Date(settings.dndUntil))}`));
-  return s;
+// ---------- 6. 对话框底部：免打扰中就标一下 ----------
+function careDndBadge() {
+  return dndOn() ? el('span', 'dnd', T('🔕 到 {t}', { t: hhmm(new Date(settings.dndUntil)) })) : null;
 }
 // 对话框列表顶部：最近一个要截止的事项
 function careNextDueLine() {
@@ -499,7 +471,6 @@ function careOnHover(e, onPet) {
     beHappy(1800);
     playAnim('pat', 600);
     burst('💕', 3);
-    addBond(1, 'pat', 12);
     if (Math.random() < 0.7) say('💕', L('pat'), 2500);
   }
 }
@@ -547,7 +518,6 @@ function feedSnack() {
   beHappy(2500);
   playAnim('pat', 600);
   burst('🍪✨', 4);
-  addBond(2, 'snack');
   say('🍪', L('snack'), 3000);
 }
 
@@ -579,7 +549,6 @@ function onTaskCompleted(info) {
   lastTouch = now;
   beHappy(3000);
   burst('🎉✨', 5);
-  addBond(3, 'done', 30);
   if (settings.cheerEnabled === false) return;
   const ms = settings.cheerSeconds > 0 ? settings.cheerSeconds * 1000 : 4000;
   // 主进程先广播 tasks 再发 task-completed，这里的 tasks 已经是完成后的
@@ -626,7 +595,6 @@ function onBehavior(ev) {
       const text = held ? L('backHeld', { away, n: held }) : awayMin > 60 ? L('backLong', { away }) : L('back', { away });
       notify({ key: 'back', prio: PRIO.nag, icon: '👋', text, ms: 5000, expires: now + 5 * MIN });
     }
-    addBond(1, 'back', 1); // 每天第一次见面 +1
     careNext();
   }
 }
@@ -708,8 +676,7 @@ function careStart() {
     else if (a.type === 'summary') showSummary();
     else if (a.type === 'chat') {
       lastTouch = Date.now();
-      const lv = bondLevel(bond.pts);
-      say('💬', pick([L('chat'), L('chat'), `我们现在是「${bondName(lv)}」啦～`, dayBrief() + '。']), 5000);
+      say('💬', pick([L('chat'), L('chat'), dayBrief() + '。']), 5000);
     }
   });
   window.api.onBreakEnd(onBreakEnd);

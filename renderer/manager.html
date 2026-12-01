@@ -343,41 +343,20 @@
   .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
   .hk-bad { color: var(--danger); }
 
-  /* ---------- 首页：立绘居中，分类卡围成一圈慢慢转（设置页、我的专属秘书共用） ---------- */
-  /* 管理窗口不透明，转圈只在这个页面显示时跑；鼠标移进来、窗口失焦、系统设了“减少动态效果”都会停 */
-  .orbit-hub { --R: clamp(var(--rmin, 270px), calc(50cqw - 125px), var(--rmax, 330px)); position: relative;
-    height: calc(var(--R) * 2 + 100px); max-width: 1040px; margin: 0 auto; overflow: hidden; }
-  .orbit { position: absolute; left: 50%; top: 50%; width: 0; height: 0; animation: orbit-spin 120s linear infinite; }
-  .orbit-slot { position: absolute; left: 0; top: 0; transform: rotate(var(--a)) translateX(var(--R)) rotate(calc(-1 * var(--a))); }
-  .orbit .hub-tile { position: absolute; left: 0; top: 0; translate: -50% -50%; animation: orbit-spin 120s linear infinite reverse; }
-  .orbit-hub:hover .orbit, .orbit-hub:hover .hub-tile, body.still .orbit, body.still .hub-tile { animation-play-state: paused; }
-  @keyframes orbit-spin { from { rotate: 0deg; } to { rotate: 360deg; } }
-  @media (prefers-reduced-motion: reduce) { .orbit, .orbit .hub-tile { animation: none; } }
-  .hub-tile { width: 188px; height: auto; min-height: 66px; display: flex; align-items: center; gap: 11px; padding: 9px 13px; text-align: left;
-    border-radius: var(--r-lg); white-space: normal; font-weight: 400; transition: border-color .15s, box-shadow .15s; }
-  .hub-tile:hover:not(:disabled) { box-shadow: var(--shadow-md); color: inherit; }
+  /* ---------- 设置首页：普通的分类列表（每行：图标 + 名字 + 当前设置摘要） ---------- */
+  .set-home { max-width: 860px; margin: 0 auto; }
+  .set-home[hidden] { display: none; }
+  .set-cats { padding: 6px; }
+  .set-cat-row { width: 100%; height: auto; display: flex; align-items: center; gap: 12px; padding: 10px 12px; text-align: left; white-space: normal;
+    font-weight: 400; border: none; border-radius: var(--r); background: none; box-shadow: none; }
+  .set-cat-row + .set-cat-row { border-top: 1px solid var(--border); border-radius: 0; }
+  .set-cat-row:hover:not(:disabled) { background: var(--surface-2); color: inherit; border-radius: var(--r); }
+  .set-cat-row:hover + .set-cat-row { border-top-color: transparent; }
+  .set-cat-row .chev { margin-left: auto; color: var(--text-faint); font-size: 16px; }
   .ht-ico { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; background: var(--accent-soft); font-size: 18px; }
   .ht-txt { min-width: 0; display: flex; flex-direction: column; }
   .ht-txt b { font-size: 14px; color: var(--text); }
-  .ht-txt small { color: var(--text-faint); font-size: 11.5px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .hub-center { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--R) * 1.15); display: flex; flex-direction: column;
-    align-items: center; gap: 4px; text-align: center; pointer-events: none; }
-  .hub-stage { width: 100%; aspect-ratio: 1.15; display: grid; place-items: center; border-radius: 50%;
-    background: radial-gradient(closest-side, var(--accent-soft), transparent); }
-  .hub-stage img { max-width: 80%; max-height: 92%; object-fit: contain; }
-  .hub-emoji { font-size: 96px; }
-  .hub-center b { font-size: 18px; letter-spacing: -.01em; }
-  .hub-ask { color: var(--text-faint); font-size: 12.5px; }
-  /* 窄窗口放不下一圈：立绘在上，卡片两列排好，不转 */
-  @container (max-width: 760px) {
-    .orbit-hub { height: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-    .hub-center { position: static; translate: none; width: auto; order: -1; }
-    .hub-stage { width: 170px; }
-    .orbit { position: static; width: 100%; height: auto; animation: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-    .orbit-slot { position: static; transform: none; }
-    .orbit .hub-tile { position: static; translate: none; animation: none; width: 100%; }
-  }
-  .orbit-hub[hidden] { display: none; }
+  .ht-txt small { color: var(--text-faint); font-size: 12px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---------- 设置：分类页（顶部标签 + 单栏） ---------- */
   .set-detail { max-width: 860px; margin: 0 auto; }
@@ -547,6 +526,17 @@
   .state-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 10px; }
   .state-grid div { padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--r-sm); font-size: 12px; color: var(--text-muted); }
   .state-grid b { display: block; font: 600 12px var(--mono); color: var(--text); }
+  .state-grid > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 9px; align-items: center; }
+  .state-grid .st-pic { grid-row: span 3; width: 40px; height: 48px; border-radius: 6px; background: var(--surface-2) center bottom / contain no-repeat; display: grid; place-items: center; font-size: 15px; color: var(--text-faint); }
+  .state-grid small { font: 10.5px var(--mono); color: var(--text-faint); }
+  .state-grid small.miss { color: var(--warn-fg); }
+  /* 待办筛选 */
+  .list-filter { margin-bottom: 6px; flex-wrap: wrap; }
+  .list-filter[hidden] { display: none; }
+  .list-filter button { height: 28px; padding: 0 12px; font-size: 12.5px; }
+  .list-filter button i { font-style: normal; color: var(--text-faint); margin-left: 4px; font: 11px var(--mono); }
+  .list-filter button.on i { color: inherit; }
+  .hub-priv { color: var(--text-faint); font-size: 12px; line-height: 1.5; margin: 12px 4px 0; }
 </style>
 </head>
 <body>
@@ -593,7 +583,7 @@
       <section class="view container" id="listView">
         <div class="panel focus-strip" id="focusStrip"></div>
         <div class="list-layout">
-          <div class="panel"><div id="list"></div></div>
+          <div class="panel"><div class="seg list-filter" id="listFilter"></div><div id="list"></div></div>
           <div class="form-col">
             <div class="panel" id="formCard">
               <div class="panel-head"><h2 id="formTitle">添加待办</h2><span class="sp"></span><span class="eyebrow">CTRL+ENTER 提交</span></div>
@@ -789,17 +779,18 @@
           <div class="panel me-page" data-page="art">
             <div class="panel-head"><span class="panel-ico">🖼</span><h3>立绘 / 动作图</h3><span class="sp"></span><span class="cz" title="assets/pet/&lt;状态&gt;[_N].png（打包版在数据目录的角色素材文件夹）">自定义</span></div>
             <div class="note" style="margin-top:0">把图片放进角色素材文件夹，文件名 = 状态名，保存后宠物自动刷新。同一状态放多张（<code>idle_1.png</code>、<code>idle_2.png</code>）就会轮播。透明背景、画布一致、脚底对齐。</div>
-            <div class="state-grid">
+            <div class="state-grid" id="stateGrid">
               <div><b>idle</b>平时待机（必备）</div><div><b>talk</b>对话框打开</div><div><b>urgent</b>有紧急 / 逾期</div>
               <div><b>sleep</b>没有待办 / 犯困</div><div><b>happy</b>刚完成任务</div><div><b>drag</b>被拖着走</div>
               <div><b>type</b>你打字时拍爪</div><div><b>watch</b>专注监工</div><div><b>nudge</b>催你 / 抓摸鱼</div>
+              <div><b>listen</b>听你说话（语音）</div>
             </div>
             <div class="btns"><button id="p_openDir">📂 打开角色素材文件夹</button></div>
           </div>
 
           <div class="panel me-page" data-page="lines">
-            <div class="panel-head"><span class="panel-ico">💬</span><h3>台词 · 表情 · 好感度</h3><span class="sp"></span><span class="cz" title="角色素材文件夹/persona.json → lines / emoji / bondNames（默认值在 renderer/persona.default.json）">自定义</span></div>
-            <div class="note" style="margin-top:0">所有提醒、打气、闲聊的台词，缺图时显示的 emoji，以及好感度等级名，都在这套秘书文件夹的 <code>persona.json</code> 里。点下面的按钮会打开完整的台词文件（包括你改过的和默认的全部台词），直接改、保存立即生效；某类台词写成空数组 <code>[]</code> 就不弹这类提醒。</div>
+            <div class="panel-head"><span class="panel-ico">💬</span><h3>台词 · 表情</h3><span class="sp"></span><span class="cz" title="角色素材文件夹/persona.json → lines / emoji（默认值在 renderer/persona.default.json）">自定义</span></div>
+            <div class="note" style="margin-top:0">所有提醒、打气、闲聊的台词，以及缺图时显示的 emoji，都在这套秘书文件夹的 <code>persona.json</code> 里。点下面的按钮会打开完整的台词文件（包括你改过的和默认的全部台词），直接改、保存立即生效；某类台词写成空数组 <code>[]</code> 就不弹这类提醒。</div>
             <div class="btns"><button id="p_edit">✏️ 编辑全部台词…</button></div>
           </div>
 
@@ -820,15 +811,11 @@
         </div>
       </section>
 
-      <!-- 设置：首页 = 立绘居中、分类围在两边；点进分类 = 顶部标签 + 单栏。内容由 manager.js 的 SET_ROWS / SET_CATS 生成 -->
+      <!-- 设置：首页 = 分类列表；点进分类 = 顶部标签 + 单栏。内容由 manager.js 的 SET_ROWS / SET_CATS 生成 -->
       <section class="view container" id="setView" hidden>
-        <div class="orbit-hub" id="setHub">
-          <div class="orbit" id="setOrbit"></div>
-          <div class="hub-center">
-            <div class="hub-stage"><img class="hub-sprite" alt="" hidden><span class="hub-emoji"></span></div>
-            <b class="hub-name"></b>
-            <span class="hub-ask">想调整哪一块？</span>
-          </div>
+        <div class="set-home" id="setHub">
+          <div class="panel set-cats" id="setOrbit"></div>
+          <p class="hub-priv">🔒 所有数据只在这台电脑上：只知道「有按键」和窗口标题，不读按键内容、不截屏</p>
         </div>
         <div class="set-detail" id="setDetail" hidden>
           <div class="set-tabs" id="setTabs"></div>
@@ -868,6 +855,7 @@
   </div>
 </div>
 <script src="i18n.js"></script>
+<script src="i18n-en.js"></script>
 <script src="detail.js"></script>
 <script src="course.js"></script>
 <script src="nlp.js"></script>

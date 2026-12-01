@@ -101,9 +101,8 @@
 .tagnext { font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--b-accent); color: var(--b-accent); margin-left: 4px; }
 .cline { font-size: 12px; color: var(--b-sub); margin: -2px 0 6px; }
 .cline.soon { color: var(--b-p3); font-weight: 700; }
-.foot .bond { color: #e0607e; white-space: nowrap; cursor: default; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.foot .dnd { color: var(--b-sub); white-space: nowrap; }
 .foot .links { display: flex; gap: 10px; flex: none; }
-.foot .bond .dnd { color: var(--b-sub); }
 .bcal-d .cdot { position: absolute; right: 3px; top: 3px; width: 4px; height: 4px; border-radius: 1px; background: var(--b-chip-fg); }
 .bcal-d.today .cdot { background: var(--b-accent-fg); }
 

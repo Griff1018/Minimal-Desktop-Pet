@@ -93,6 +93,7 @@ function i18nSettings(s) {
   document.documentElement.dataset.mode = mode; // CSS 用：.student-only 在上班族模式下隐藏
   i18nApply();
   i18nAuto();
+  i18nWatch();
   return true;
 }
 
@@ -116,36 +117,115 @@ const WORK = {
   '，都上完啦': '，都结束啦', '上课前提醒': '日程开始前提醒', '截止、上课': '截止、日程', '截止、上课、逾期什么时候提醒，怎么提醒': '截止、日程、逾期什么时候提醒，怎么提醒',
   '截止前 {a} 分 · 上课前 {b} 分 · 死缠烂打 {c}': '截止前 {a} 分 · 日程前 {b} 分 · 死缠烂打 {c}',
 };
+// 文字表（星期名、上课方式…）：取值时按当前语言翻译，用法和普通数组 / 对象一样
+const i18nTable = (o) => new Proxy(o, { get: (x, k) => (typeof x[k] === 'string' && x[k] ? T(x[k]) : x[k]) });
+// 英文对照表在 i18n-en.js（键 = 中文原文）。键里可以带 {占位符}：例如 '待办 {n} 项': '{n} to-dos'，
+// 这样拼出来的 “待办 3 项” 也能认出来（占位符里的中文会再翻一次，比如 “截止 明天 15:00”）。
 const EN = {};
+const CJK = /[㐀-鿿！-～]/;
+let enPats = null;
+function enPatterns() {
+  if (enPats) return enPats;
+  const esc = (s) => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+  enPats = Object.keys(EN)
+    .filter((k) => /\{\w+\}/.test(k))
+    .map((k) => {
+      const names = [];
+      const parts = k.split(/\{(\w+)\}/);
+      let re = '^';
+      parts.forEach((p, i) => (i % 2 ? (names.push(p), (re += '([\\s\\S]*?)')) : (re += esc(p).replace(/[{}]/g, '\\$&'))));
+      return { re: new RegExp(re + '$'), names, out: EN[k], lit: parts.filter((_, i) => !(i % 2)).join('').length };
+    })
+    .filter((p) => p.lit > 0)
+    .sort((a, b) => b.lit - a.lit); // 字面部分越长越具体，先试
+  return enPats;
+}
+function enLookup(s, depth = 0) {
+  if (EN[s] !== undefined) return EN[s];
+  const k = s.trim();
+  if (!k) return null;
+  if (k !== s && EN[k] !== undefined) return s.replace(k, EN[k]);
+  if (depth > 3 || !CJK.test(k)) return null;
+  for (const p of enPatterns()) {
+    const m = k.match(p.re);
+    if (!m) continue;
+    const v = {};
+    p.names.forEach((n, i) => (v[n] = CJK.test(m[i + 1]) ? enLookup(m[i + 1], depth + 1) ?? m[i + 1] : m[i + 1]));
+    return s.replace(k, p.out.replace(/\{(\w+)\}/g, (x, n) => (n in v ? v[n] : x)));
+  }
+  return null;
+}
 function T(zh, vars) {
-  let s = zh;
+  let s = String(zh);
   if (USER_MODE === 'work' && WORK[s] !== undefined) s = WORK[s];
-  if (LANG === 'en') s = EN[s] ?? EN[zh] ?? s;
-  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  if (LANG === 'en') s = EN[s] ?? EN[zh] ?? (vars ? s : enLookup(s)) ?? s;
+  if (vars) {
+    s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+    if (LANG === 'en' && CJK.test(s)) s = enLookup(s) ?? s; // 填进去的值里还有中文（比如日期）
+  }
   return s;
 }
-// 页面里写死的文字：记住原文，按当前语言 / 身份替换；换回来时从原文重新算
-const i18nOrig = new WeakMap();
+// 页面里的文字（写死在 HTML 的、脚本后来塞进去的）：记住原文，按当前语言 / 身份替换；换回来时从原文重新算。
+// 带 data-noi18n 的元素里面不动（用户自己写的内容，比如聊天里自己说的话、任务标题）。
+const i18nOrig = new WeakMap(); // 文本节点 → { orig, shown }
+function i18nText(n) {
+  const cur = n.nodeValue;
+  const rec = i18nOrig.get(n);
+  const orig = rec && rec.shown === cur ? rec.orig : cur; // 被脚本改过就以新文字为原文
+  if (!CJK.test(orig) && !rec) return;
+  const p = n.parentElement;
+  if (!p || p.closest('[data-noi18n], script, style, textarea')) return;
+  const key = orig.trim();
+  let out = orig;
+  if (USER_MODE === 'work' && WORK[key] !== undefined) out = orig.replace(key, WORK[key]);
+  if (LANG === 'en') out = enLookup(out) ?? out;
+  if (out === orig && !rec) return;
+  i18nOrig.set(n, { orig, shown: out });
+  if (cur !== out) n.nodeValue = out;
+}
+function i18nAttrs(e) {
+  if (e.closest('[data-noi18n]')) return;
+  for (const a of ['placeholder', 'title', 'aria-label']) {
+    if (!e.hasAttribute(a)) continue;
+    const mk = 'i18n_' + a;
+    const cur = e.getAttribute(a);
+    const orig = e[mk] && e[mk][1] === cur ? e[mk][0] : cur;
+    if (!CJK.test(orig) && !e[mk]) continue;
+    let out = orig;
+    if (USER_MODE === 'work' && WORK[orig] !== undefined) out = WORK[orig];
+    if (LANG === 'en') out = enLookup(out) ?? out;
+    e[mk] = [orig, out];
+    if (cur !== out) e.setAttribute(a, out);
+  }
+}
 function i18nAuto(root) {
   const r = root || document.body;
   if (!r) return;
-  const known = (s) => WORK[s] !== undefined || EN[s] !== undefined;
+  if (r.nodeType === 3) return i18nText(r);
   const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const orig = i18nOrig.get(n) ?? n.nodeValue;
-    const key = orig.trim();
-    if (!key || !known(key)) continue;
-    i18nOrig.set(n, orig);
-    n.nodeValue = orig.replace(key, T(key));
-  }
-  for (const e of r.querySelectorAll('[placeholder], [title]')) {
-    for (const a of ['placeholder', 'title']) {
-      if (!e.hasAttribute(a)) continue;
-      const mk = 'i18n_' + a;
-      const orig = e[mk] ?? e.getAttribute(a);
-      if (!known(orig)) continue;
-      e[mk] = orig;
-      e.setAttribute(a, T(orig));
-    }
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) i18nText(n);
+  if (r.nodeType === 1) {
+    if (r.matches('[placeholder], [title], [aria-label]')) i18nAttrs(r);
+    r.querySelectorAll('[placeholder], [title], [aria-label]').forEach(i18nAttrs);
   }
 }
+// 脚本后来塞进页面的文字也自动换（只在英文 / 上班族模式下开着；中文学生模式什么都不做）
+let i18nObs = null;
+function i18nWatch() {
+  const need = LANG === 'en' || USER_MODE === 'work';
+  if (!need) return i18nObs && (i18nObs.disconnect(), (i18nObs = null));
+  if (i18nObs || !document.body) return;
+  i18nObs = new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === 'characterData') i18nText(m.target);
+      else if (m.type === 'attributes') m.target.nodeType === 1 && i18nAttrs(m.target);
+      else m.addedNodes.forEach((n) => (n.nodeType === 3 || n.nodeType === 1) && i18nAuto(n));
+    }
+  });
+  i18nObs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label'] });
+}
+// confirm / alert 的文字也走翻译
+const i18nConfirm = window.confirm.bind(window);
+const i18nAlert = window.alert.bind(window);
+window.confirm = (s) => i18nConfirm(T(s));
+window.alert = (s) => i18nAlert(T(s));

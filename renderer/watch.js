@@ -79,7 +79,6 @@ function stopFocus(finished) {
   if (t) n.actions.push({ label: '做完了 ✓', fn: () => window.api.completeTask(t.id), primary: true });
   n.actions.push({ label: '再来一轮', fn: () => startFocus(t || null, f.minutes) });
   n.actions.push({ label: '休息 5 分钟', fn: () => notify({ key: 'restEnd', prio: PRIO.soon, icon: '☕', at: Date.now() + 5 * MIN, text: L('focusRestEnd'), actions: [{ label: '继续开工', fn: () => startFocus(t || null, f.minutes), primary: true }] }) });
-  addBond(f.caught ? 1 : 3, 'focus', 12);
   beHappy(2500);
   burst('🎉', 4);
   notify(n);

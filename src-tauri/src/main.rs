@@ -345,17 +345,33 @@ fn mi(id: &str, text: &str, enabled: bool, accel: Option<String>) -> MenuItem<Wr
 fn sep() -> PredefinedMenuItem<Wry> {
     PredefinedMenuItem::separator(app()).unwrap()
 }
+/// 菜单、对话框的文字按语言选
+fn en() -> bool {
+    d().lang() == "en"
+}
+fn tr<'a>(e: bool, zh: &'a str, en: &'a str) -> &'a str {
+    if e {
+        en
+    } else {
+        zh
+    }
+}
 fn hm(ts: i64) -> String {
     use chrono::TimeZone;
     chrono::Local.timestamp_millis_opt(ts).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default()
 }
 fn dnd_menu() -> Submenu<Wry> {
     let until = d().num("dndUntil") as i64;
+    let e = en();
     let on = until > now_ms();
-    let items = [mi("dnd:30", "30 分钟", true, None), mi("dnd:60", "1 小时", true, None), mi("dnd:120", "2 小时", true, None), mi("dnd:tomorrow", "到明早 7 点", true, None)];
-    let off = mi("dnd:0", "关闭免打扰", on, None);
+    let items = [mi("dnd:30", tr(e, "30 分钟", "30 minutes"), true, None), mi("dnd:60", tr(e, "1 小时", "1 hour"), true, None), mi("dnd:120", tr(e, "2 小时", "2 hours"), true, None), mi("dnd:tomorrow", tr(e, "到明早 7 点", "Until 7 am tomorrow"), true, None)];
+    let off = mi("dnd:0", tr(e, "关闭免打扰", "Turn off Do Not Disturb"), on, None);
     let s = sep();
-    let label = if on { format!("🔕 免打扰中（到 {}）", hm(until)) } else { "🔕 免打扰".into() };
+    let label = match (on, e) {
+        (true, true) => format!("🔕 Do Not Disturb (until {})", hm(until)),
+        (true, false) => format!("🔕 免打扰中（到 {}）", hm(until)),
+        _ => tr(e, "🔕 免打扰", "🔕 Do Not Disturb").into(),
+    };
     Submenu::with_items(app(), label, true, &[&items[0], &items[1], &items[2], &items[3], &s, &off]).unwrap()
 }
 fn profile_menu() -> Submenu<Wry> {
@@ -367,15 +383,16 @@ fn profile_menu() -> Submenu<Wry> {
         .map(|p| CheckMenuItem::with_id(app(), format!("profile:{}", s_of(p.get("id"))), s_of(p.get("name")), true, p["active"].as_bool().unwrap_or(false), None::<&str>).unwrap())
         .collect();
     let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|x| x as &dyn IsMenuItem<Wry>).collect();
-    Submenu::with_items(app(), "🎀 切换秘书", true, &refs).unwrap()
+    Submenu::with_items(app(), tr(en(), "🎀 切换秘书", "🎀 Switch secretary"), true, &refs).unwrap()
 }
 fn tray_menu() -> Menu<Wry> {
-    let a = [mi("quick", "⚡ 快速记一笔", true, None), mi("clip", "📋 剪贴板 → 任务", true, None), mi("manager", "待办管理", true, None), mi("togglePet", "显示 / 隐藏宠物", true, None)];
+    let e = en();
+    let a = [mi("quick", tr(e, "💬 和秘书聊天", "💬 Chat with secretary"), true, None), mi("clip", tr(e, "📋 剪贴板 → 任务", "📋 Clipboard → task"), true, None), mi("manager", tr(e, "待办管理", "To-do manager"), true, None), mi("togglePet", tr(e, "显示 / 隐藏宠物", "Show / hide pet"), true, None)];
     let dnd = dnd_menu();
-    let b = mi("petDir", "打开角色素材文件夹", true, None);
+    let b = mi("petDir", tr(e, "打开角色素材文件夹", "Open character folder"), true, None);
     let prof = profile_menu();
-    let c = [mi("importPack", "导入秘书包…", true, None), mi("editPersona", "编辑秘书台词 (persona.json)", true, None), mi("reload", "重新加载角色", true, None)];
-    let (s1, q) = (sep(), mi("quit", "退出", true, None));
+    let c = [mi("importPack", tr(e, "导入秘书包…", "Import secretary pack…"), true, None), mi("editPersona", tr(e, "编辑秘书台词 (persona.json)", "Edit lines (persona.en.json)"), true, None), mi("reload", tr(e, "重新加载角色", "Reload character"), true, None)];
+    let (s1, q) = (sep(), mi("quit", tr(e, "退出", "Quit"), true, None));
     Menu::with_items(app(), &[&a[0], &a[1], &a[2], &a[3], &dnd, &b, &prof, &c[0], &c[1], &c[2], &s1, &q]).unwrap()
 }
 fn refresh_tray_menu() {
@@ -392,13 +409,14 @@ fn pet_menu() {
         let g = d();
         (s_of(g.settings.get("quickAddKey")), s_of(g.settings.get("clipKey")), s_of(g.settings.get("toggleKey")), g.flag("interactEnabled"))
     };
-    let focus = if fa { mi("focusStop", &format!("⏹ 结束专注（{}）", trunc(&ft, 12)), true, None) } else { mi("focusStart", "🚀 一键开工", true, None) };
-    let a = [mi("quick", "⚡ 快速记一笔", true, Some(qk)), mi("clip", "📋 剪贴板 → 任务", true, Some(ck)), mi("manager", "添加待办…", true, None), mi("toggleBubble", "显示 / 隐藏任务气泡", true, Some(tk))];
-    let b = [mi("snack", "🍪 投喂小零食", inter, None), mi("chat", "💬 跟我说说话", true, None), mi("summary", "📋 今日小结", true, None)];
+    let e = en();
+    let focus = if fa { mi("focusStop", &format!("{}{}{}", tr(e, "⏹ 结束专注（", "⏹ Stop focus ("), trunc(&ft, 12), tr(e, "）", ")")), true, None) } else { mi("focusStart", tr(e, "🚀 一键开工", "🚀 Start working"), true, None) };
+    let a = [mi("quick", tr(e, "💬 和秘书聊天", "💬 Chat with secretary"), true, Some(qk)), mi("clip", tr(e, "📋 剪贴板 → 任务", "📋 Clipboard → task"), true, Some(ck)), mi("manager", tr(e, "添加待办…", "Add a to-do…"), true, None), mi("toggleBubble", tr(e, "显示 / 隐藏任务气泡", "Show / hide task bubble"), true, Some(tk))];
+    let b = [mi("snack", tr(e, "🍪 投喂小零食", "🍪 Give a snack"), inter, None), mi("chat", tr(e, "💬 跟我说说话", "💬 Say something"), true, None), mi("summary", tr(e, "📋 今日小结", "📋 Today's summary"), true, None)];
     let dnd = dnd_menu();
     let prof = profile_menu();
-    let c = [mi("petDir", "打开角色素材文件夹", true, None), mi("editPersona", "编辑秘书台词 (persona.json)", true, None), mi("reload", "重新加载角色", true, None), mi("togglePet", "隐藏宠物（托盘可找回）", true, None)];
-    let (s1, s2, s3, q) = (sep(), sep(), sep(), mi("quit", "退出", true, None));
+    let c = [mi("petDir", tr(e, "打开角色素材文件夹", "Open character folder"), true, None), mi("editPersona", tr(e, "编辑秘书台词 (persona.json)", "Edit lines (persona.en.json)"), true, None), mi("reload", tr(e, "重新加载角色", "Reload character"), true, None), mi("togglePet", tr(e, "隐藏宠物（托盘可找回）", "Hide pet (find it in the tray)"), true, None)];
+    let (s1, s2, s3, q) = (sep(), sep(), sep(), mi("quit", tr(e, "退出", "Quit"), true, None));
     let menu = Menu::with_items(app(), &[&focus, &a[0], &a[1], &a[2], &a[3], &s1, &b[0], &b[1], &b[2], &dnd, &s2, &prof, &c[0], &c[1], &c[2], &c[3], &s3, &q]).unwrap();
     if let Some(w) = win("pet") {
         let _ = w.popup_menu(&menu);
@@ -714,7 +732,8 @@ fn edit_persona() -> String {
         (g.persona_file(), g.read_mine())
     };
     if let Ok(m) = mine {
-        write_json(&file, &full_persona(&m)); // 格式有误时原样打开让用户修，不覆盖
+        let lang = d().lang();
+        write_json(&file, &full_persona(&m, lang)); // 格式有误时原样打开让用户修，不覆盖
     }
     open_path(&file)
 }
@@ -737,9 +756,9 @@ fn watch_pet_dir() {
     *lk(&PET_WATCH) = Some(w); // 换掉旧的 watcher，旧的发送端随之关闭，旧线程结束
     bg(move || {
         while let Ok(first) = rx.recv() {
-            let mut persona = first == "persona.json";
+            let mut persona = is_persona_file(&first);
             while let Ok(f) = rx.recv_timeout(Duration::from_millis(300)) {
-                persona |= f == "persona.json";
+                persona |= is_persona_file(&f);
             }
             if persona {
                 reload_persona();
@@ -770,12 +789,13 @@ fn switch_profile(id: &str) -> Value {
 }
 // 导入秘书包：一个文件夹（立绘图片 + 可选的 persona.json），复制成新的一套秘书并切过去，不覆盖现有的
 fn import_pack() {
-    let Some(src) = app().dialog().file().set_title("选择秘书包文件夹（立绘图片 + persona.json）").blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return };
+    let e = en();
+    let Some(src) = app().dialog().file().set_title(tr(e, "选择秘书包文件夹（立绘图片 + persona.json）", "Choose a secretary pack folder (images + persona.json)")).blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return };
     let files: Vec<String> = std::fs::read_dir(&src)
-        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| { let l = f.to_lowercase(); l == "persona.json" || IMAGE_EXT.iter().any(|e| l.ends_with(&format!(".{e}"))) }).collect())
+        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| { let l = f.to_lowercase(); is_persona_file(&l) || IMAGE_EXT.iter().any(|e| l.ends_with(&format!(".{e}"))) }).collect())
         .unwrap_or_default();
     if files.is_empty() {
-        app().dialog().message("这个文件夹里没有图片或 persona.json").kind(MessageDialogKind::Warning).blocking_show();
+        app().dialog().message(tr(e, "这个文件夹里没有图片或 persona.json", "This folder has no images or persona.json")).kind(MessageDialogKind::Warning).blocking_show();
         return;
     }
     let base = Some(safe_name(&base_name(&src.to_string_lossy()))).filter(|s| !s.is_empty()).unwrap_or_else(|| "秘书包".into());
@@ -791,7 +811,8 @@ fn import_pack() {
         let _ = std::fs::copy(src.join(f), dir.join(f));
     }
     switch_profile(&id);
-    app().dialog().message(format!("已导入「{id}」并切换过去（{} 个文件）。\n原来的秘书还在，随时可以在「我的专属秘书」或托盘菜单里切回去。", files.len())).kind(MessageDialogKind::Info).blocking_show();
+    let msg = if e { format!("Imported \"{id}\" and switched to it ({} files).\nYour other secretaries are still there; switch back any time from My Secretary or the tray menu.", files.len()) } else { format!("已导入「{id}」并切换过去（{} 个文件）。\n原来的秘书还在，随时可以在「我的专属秘书」或托盘菜单里切回去。", files.len()) };
+    app().dialog().message(msg).kind(MessageDialogKind::Info).blocking_show();
 }
 
 // ---------- 强制休息：铺满每块屏幕，倒计时结束或按住 Shift 5 秒才解锁 ----------
@@ -1106,9 +1127,15 @@ mod cmd {
     #[tauri::command]
     pub fn settings_set(patch: Value) {
         let Value::Object(p) = patch else { return };
+        let old_lang = d().lang();
         let (keys, ph) = d().apply_settings(&p);
         if keys {
             register_hotkeys();
+        }
+        if d().lang() != old_lang {
+            // 换语言：台词换成那种语言的一套，菜单也重建
+            reload_persona();
+            refresh_tray_menu();
         }
         sync_watchers();
         if let Some(h) = ph {
@@ -1381,12 +1408,24 @@ mod cmd {
             (g.persona_file(), g.read_mine())
         };
         let Ok(mut mine) = mine else { return json!({ "error": "persona.json 格式有误，请先修好或删掉它" }) };
+        let (lang, dir) = {
+            let g = d();
+            (g.lang(), g.pet_dir.clone())
+        };
         for k in ["name", "userCall"] {
             if let Some(v) = patch.get(k).and_then(|v| v.as_str()) {
+                if k == "name" && lang == "en" {
+                    // 名字统一存在 persona.json
+                    let zf = dir.join("persona.json");
+                    let mut zh = read_json(&zf).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+                    zh.insert("name".into(), json!(trunc(v.trim(), 20)));
+                    write_json(&zf, &full_persona(&zh, "zh"));
+                    continue;
+                }
                 mine.insert(k.into(), json!(trunc(v.trim(), 20)));
             }
         }
-        write_json(&file, &full_persona(&mine));
+        write_json(&file, &full_persona(&mine, lang));
         reload_persona();
         json!({})
     }
@@ -1426,14 +1465,14 @@ mod cmd {
             for e in rd.flatten() {
                 let f = e.file_name().to_string_lossy().into_owned();
                 let l = f.to_lowercase();
-                if l == "persona.json" || IMAGE_EXT.iter().any(|x| l.ends_with(&format!(".{x}"))) {
+                if is_persona_file(&l) || IMAGE_EXT.iter().any(|x| l.ends_with(&format!(".{x}"))) {
                     let _ = std::fs::copy(e.path(), dir.join(&f));
                 }
             }
         }
         let mut mine = read_json(&dir.join("persona.json")).and_then(|v| v.as_object().cloned()).unwrap_or_default();
         mine.insert("name".into(), json!(trunc(&id, 20)));
-        write_json(&dir.join("persona.json"), &full_persona(&mine));
+        write_json(&dir.join("persona.json"), &full_persona(&mine, "zh"));
         switch_profile(&id)
     }
     // 删除：放进回收站（还能找回）；正在用的先切回默认

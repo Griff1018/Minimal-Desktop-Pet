@@ -27,9 +27,54 @@ const NLP_WD = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7,
 const NLP_PERIOD = { 凌晨: 'night', 早上: 'am', 早晨: 'am', 上午: 'am', 中午: 'noon', 下午: 'pm', 傍晚: 'pm', 晚上: 'pm', 今晚: 'pm', 明晚: 'pm', 明早: 'am', 夜里: 'pm' };
 const NLP_PERIOD_DEFAULT = { night: [1, 0], am: [9, 0], noon: [12, 0], pm: [20, 0] };
 
+// 英文的时间说法：先换成对应的中文说法，再交给下面同一套规则（“tomorrow 3pm” → “明天 15:00”）
+const NLP_EN_WD = { mon: '一', tue: '二', wed: '三', thu: '四', fri: '五', sat: '六', sun: '日' };
+const NLP_EN_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function nlpEnglish(s) {
+  if (!/[a-z]/i.test(s)) return s;
+  const P = '(?:\\b(?:at|by|on|before|due|until|for)\\s+)?'; // 前面的介词一起去掉
+  // 只认真正的写法（Monica 不是周一）；单独出现时只认全称（“sat down” 不是周六）
+  const WD = '(mon|tue|wed|thu|fri|sat|sun)(?:day|s|sday|nesday|rs|rsday|urday)?\\.?(?![a-z])';
+  const WDF = '(mon|tues|wednes|thurs|fri|satur|sun)day(?![a-z])';
+  const MON = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|tember|t|ober|ember)?\\.?(?![a-z])';
+  const r = (re, fn) => (s = s.replace(new RegExp(re, 'gi'), (...m) => ' ' + (typeof fn === 'string' ? fn : fn(...m)) + ' '));
+  r('\\bremind me to\\b|\\bdon\'?t forget to\\b|\\bremember to\\b', '');
+  r('\\b(?:not urgent|no rush|whenever|low priority)\\b', '不急');
+  r('\\b(?:urgent|important|asap|high priority)\\b', '！');
+  r('\\bevery\\s+weekdays?\\b|\\bon weekdays\\b', '工作日');
+  r('\\bevery\\s+(\\d{1,3})\\s+days?\\b', (_, n) => `每${n}天`);
+  r('\\bevery\\s*day\\b|\\bdaily\\b|\\beveryday\\b', '每天');
+  r('\\bevery\\s+' + WD, (_, d) => '每周' + NLP_EN_WD[d.toLowerCase()]);
+  r('\\bevery\\s+week\\b|\\bweekly\\b', '每周');
+  r('\\bevery\\s+month\\b|\\bmonthly\\b', '每月');
+  r('\\bin\\s+(?:half an hour|30\\s*min(?:ute)?s?)\\b', '半小时后');
+  r('\\bin\\s+(\\d{1,3})\\s*(min(?:ute)?s?|m|hours?|hrs?|h|days?|d)\\b', (_, n, u) => n + (/^m/i.test(u) ? '分钟' : /^h/i.test(u) ? '小时' : '天') + '后');
+  r('\\bin\\s+an?\\s+(hour|day)\\b', (_, u) => (/^h/i.test(u) ? '1小时后' : '1天后'));
+  r(P + '\\b(?:the\\s+)?day after tomorrow\\b', '后天');
+  r(P + '\\btomorrow\\s+(morning|afternoon|evening|night)\\b', (_, p) => '明天' + ({ morning: '上午', afternoon: '下午', evening: '晚上', night: '晚上' })[p.toLowerCase()]);
+  r(P + '\\b(?:tomorrow|tmr|tmrw)\\b', '明天');
+  r(P + '\\btonight\\b', '今晚');
+  r(P + '\\bthis\\s+(morning|afternoon|evening)\\b', (_, p) => '今天' + ({ morning: '上午', afternoon: '下午', evening: '晚上' })[p.toLowerCase()]);
+  r(P + '\\btoday\\b', '今天');
+  r(P + '\\bnext\\s+' + WD, (_, d) => '下周' + NLP_EN_WD[d.toLowerCase()]);
+  r(P + '\\bthis\\s+' + WD, (_, d) => '本周' + NLP_EN_WD[d.toLowerCase()]);
+  r(P + '\\b' + WDF, (_, d) => '周' + NLP_EN_WD[d.toLowerCase().slice(0, 3)]);
+  r(P + '\\b' + MON + '\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b', (_, mo, d) => `${NLP_EN_MON[mo.toLowerCase()]}月${d}日`);
+  r(P + '\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MON, (_, d, mo) => `${NLP_EN_MON[mo.toLowerCase()]}月${d}日`);
+  r('\\bin the (morning|afternoon|evening)\\b', (_, p) => ({ morning: '上午', afternoon: '下午', evening: '晚上' })[p.toLowerCase()]);
+  r(P + '\\bnoon\\b', '12:00');
+  r(P + '\\b(\\d{1,2})(?::([0-5]\\d))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)', (_, h, mi, ap) => {
+    let x = +h % 12;
+    if (/^p/i.test(ap)) x += 12;
+    return `${String(x).padStart(2, '0')}:${mi || '00'}`;
+  });
+  r('\\b(?:at|by)\\s+(\\d{1,2}:[0-5]\\d)\\b', (_, t) => t);
+  return s;
+}
+
 function parseQuick(input, nowArg) {
   const now = nowArg ? new Date(nowArg) : new Date();
-  let s = ' ' + String(input || '').trim() + ' ';
+  let s = ' ' + nlpEnglish(String(input || '').trim()) + ' ';
   const hints = [];
   let date = null; // Date（只用年月日）
   let time = null; // [h, m]
@@ -200,9 +245,10 @@ function parseQuick(input, nowArg) {
 
   const pad = (n) => String(n).padStart(2, '0');
   const dueIso = due ? `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}T${pad(due.getHours())}:${pad(due.getMinutes())}` : null;
-  if (dueIso) hints.push('📅 ' + nlpDescribe(due, now));
-  if (repeat) hints.push('🔁 ' + repeatLabel(repeat));
-  if (priority) hints.push(priority === 3 ? '🔴 高优先级' : '🟢 低优先级');
+  const tr = (x) => (typeof T === 'function' ? T(x) : x); // 页面里按界面语言显示
+  if (dueIso) hints.push('📅 ' + tr(nlpDescribe(due, now)));
+  if (repeat) hints.push('🔁 ' + tr(repeatLabel(repeat)));
+  if (priority) hints.push(tr(priority === 3 ? '🔴 高优先级' : '🟢 低优先级'));
   return { title, due: dueIso, priority, repeat, hints };
 }
 
@@ -211,7 +257,8 @@ const REPEAT_LABEL = { day: '每天', weekday: '工作日', week: '每周', mont
 function repeatLabel(r) {
   if (!r) return '';
   const m = /^days:(\d+)$/.exec(r);
-  return m ? `每 ${m[1]} 天` : REPEAT_LABEL[r] || r;
+  const s = m ? `每 ${m[1]} 天` : REPEAT_LABEL[r] || r;
+  return typeof T === 'function' ? T(s) : s;
 }
 const isRepeat = (r) => !!r && (r in REPEAT_LABEL || /^days:([2-9]|[1-9]\d|[12]\d\d|3[0-5]\d|36[0-5])$/.test(r));
 // “今天 15:00” “明天 09:00” “周三 18:00” “12月1日 18:00”

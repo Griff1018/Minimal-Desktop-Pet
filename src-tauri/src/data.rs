@@ -10,14 +10,27 @@ use std::sync::Mutex;
 pub const STATES: [&str; 10] = ["idle", "talk", "urgent", "happy", "sleep", "drag", "type", "watch", "nudge", "listen"];
 pub const IMAGE_EXT: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 pub const PERSONA_DEFAULT_EMBED: &str = include_str!("../../renderer/persona.default.json");
-/// 默认台词：正式版用编译时嵌进去的；源码运行每次从文件读，改了台词不用重新编译
-pub fn persona_default() -> String {
+pub const PERSONA_DEFAULT_EN_EMBED: &str = include_str!("../../renderer/persona.default.en.json");
+/// 默认台词（按语言）：正式版用编译时嵌进去的；源码运行每次从文件读，改了台词不用重新编译
+pub fn persona_default(lang: &str) -> String {
+    let (file, embed) = if lang == "en" { ("persona.default.en.json", PERSONA_DEFAULT_EN_EMBED) } else { ("persona.default.json", PERSONA_DEFAULT_EMBED) };
     if cfg!(debug_assertions) {
-        if let Ok(s) = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../renderer/persona.default.json")) {
+        if let Ok(s) = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../renderer").join(file)) {
             return s;
         }
     }
-    PERSONA_DEFAULT_EMBED.to_string()
+    embed.to_string()
+}
+/// 每套秘书的台词文件：中文 persona.json，英文 persona.en.json（名字统一以 persona.json 为准）
+pub fn persona_file_name(lang: &str) -> &'static str {
+    if lang == "en" {
+        "persona.en.json"
+    } else {
+        "persona.json"
+    }
+}
+pub fn is_persona_file(name: &str) -> bool {
+    name == "persona.json" || name == "persona.en.json"
 }
 
 pub struct Paths {
@@ -461,8 +474,15 @@ impl Data {
     }
 
     // ---------- 秘书人设 ----------
+    pub fn lang(&self) -> &'static str {
+        if self.settings.get("lang").and_then(|v| v.as_str()) == Some("en") {
+            "en"
+        } else {
+            "zh"
+        }
+    }
     pub fn persona_file(&self) -> PathBuf {
-        self.pet_dir.join("persona.json")
+        self.pet_dir.join(persona_file_name(self.lang()))
     }
     pub fn read_mine(&self) -> Result<Map<String, Value>, String> {
         let p = self.persona_file();
@@ -477,12 +497,25 @@ impl Data {
         }
     }
     pub fn load_persona(&self) -> Value {
-        let base: Value = serde_json::from_str(&persona_default()).unwrap_or(json!({ "lines": {} }));
+        let lang = self.lang();
+        let base: Value = serde_json::from_str(&persona_default(lang)).unwrap_or(json!({ "lines": {} }));
         let mut out = base.as_object().cloned().unwrap_or_default();
-        let (mine, err) = match self.read_mine() {
+        let (mut mine, err) = match self.read_mine() {
             Ok(m) => (m, String::new()),
-            Err(e) => (Map::new(), format!("persona.json 格式有误，先用默认台词：{e}")),
+            Err(e) => (Map::new(), format!("{} 格式有误，先用默认台词：{e}", persona_file_name(lang))),
         };
+        // 英文模式：名字、emoji 沿用 persona.json（名字是专有名词，不用再写一遍）
+        if lang == "en" {
+            if let Some(Value::Object(zh)) = read_json(&self.pet_dir.join("persona.json")) {
+                for k in ["name", "emoji"] {
+                    if !mine.contains_key(k) {
+                        if let Some(v) = zh.get(k) {
+                            mine.insert(k.into(), v.clone());
+                        }
+                    }
+                }
+            }
+        }
         let arr = |v: &Value| -> Option<Vec<Value>> {
             match v {
                 Value::Array(a) => Some(a.iter().map(js_str).filter(|x| !x.is_empty()).map(Value::String).collect()),
@@ -504,11 +537,6 @@ impl Data {
             }
             out.insert("emoji".into(), Value::Object(em));
         }
-        if let Some(b) = mine.get("bondNames").and_then(arr) {
-            if mine["bondNames"].as_array().map(|a| a.len() >= 8).unwrap_or(false) {
-                out.insert("bondNames".into(), Value::Array(b.into_iter().take(8).collect()));
-            }
-        }
         let mut lines = out.get("lines").and_then(|v| v.as_object().cloned()).unwrap_or_default();
         if let Some(Value::Object(ml)) = mine.get("lines") {
             // 写成空数组 [] = 这类话不说（notify 遇到空文本就跳过）
@@ -529,8 +557,8 @@ impl Data {
 }
 
 /// 完整的 persona.json：默认模板的全部项（含 _键名 说明）+ 这套秘书改过的项
-pub fn full_persona(mine: &Map<String, Value>) -> Value {
-    let base: Value = serde_json::from_str(&persona_default()).unwrap_or(json!({}));
+pub fn full_persona(mine: &Map<String, Value>, lang: &str) -> Value {
+    let base: Value = serde_json::from_str(&persona_default(lang)).unwrap_or(json!({}));
     let mut out = base.as_object().cloned().unwrap_or_default();
     for (k, v) in mine {
         out.insert(k.clone(), v.clone());
@@ -549,7 +577,13 @@ pub fn full_persona(mine: &Map<String, Value>) -> Value {
         }
     }
     out.insert("lines".into(), Value::Object(lines));
-    out.insert("_说明".into(), json!("这套秘书的全部台词。直接改，保存后立即生效。每项是数组，随机挑一句；写成 [] = 这类话不说 / 这类提醒不弹；删掉某项 = 用默认。占位符：{name} 秘书名字，{user} 对你的称呼，个别台词另有专用占位符，见旁边的 _键名 说明。"));
+    if lang == "en" {
+        out.insert("_note".into(), json!("All English lines for this secretary. Edit and save, changes apply at once. Each entry is an array, one is picked at random; [] = never say this / never show this reminder; delete an entry = use the default. Placeholders: {name} the secretary's name, {user} what she calls you; some lines have their own, see the _key notes. The name comes from persona.json unless you set one here."));
+        out.remove("_说明");
+        out.remove("name"); // 名字以 persona.json 为准
+    } else {
+        out.insert("_说明".into(), json!("这套秘书的全部台词。直接改，保存后立即生效。每项是数组，随机挑一句；写成 [] = 这类话不说 / 这类提醒不弹；删掉某项 = 用默认。占位符：{name} 秘书名字，{user} 对你的称呼，个别台词另有专用占位符，见旁边的 _键名 说明。"));
+    }
     Value::Object(out)
 }
 
@@ -765,7 +799,7 @@ pub fn migrate_layout(base: &Path, s: &mut Map<String, Value>) {
         .into_iter()
         .filter(|p| {
             let n = base_name(&p.to_string_lossy()).to_lowercase();
-            n == "persona.json" || is_image(&n)
+            is_persona_file(&n) || is_image(&n)
         })
         .collect();
     if !loose.is_empty() {
