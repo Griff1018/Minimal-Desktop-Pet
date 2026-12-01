@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "所有窗口：只用到事件收发；其余都走自己的命令（window.api，见 renderer/tauri-api.js）",
+  "windows": ["*"],
+  "permissions": ["core:default"]
+}

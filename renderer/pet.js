@@ -12,7 +12,7 @@ const petWrap = document.getElementById('petWrap');
 const sprite = document.getElementById('sprite');
 const emoji = document.getElementById('emoji');
 
-const EMOJI = { idle: '😺', talk: '😸', urgent: '🙀', happy: '😻', sleep: '😴', drag: '😿' };
+const EMOJI = { idle: '😺', talk: '😸', urgent: '🙀', happy: '😻', sleep: '😴', drag: '😿', type: '😼', watch: '🧐', nudge: '🙀' };
 const FALLBACK = { talk: null, urgent: 'idle', sleep: 'idle', happy: 'idle', drag: 'idle', idle: null };
 
 let tasks = [];
@@ -64,13 +64,18 @@ function baseState() {
 function currentState() {
   if (dragging) return 'drag';
   if (Date.now() < happyUntil) return 'happy';
+  if (typeof careIsNudging === 'function' && careIsNudging()) return 'nudge'; // 死缠烂打 / 抓到摸鱼
   if (bubbleVisible() || reminder) return 'talk';
+  if (typeof focusActive === 'function' && focusActive()) return 'watch'; // 专注中：监工
+  if (typeof careIsAway === 'function' && careIsAway()) return 'sleep'; // 你离开 / 好一会儿没动：它也睡一会儿
+  if (typeof careIsTyping === 'function' && careIsTyping()) return 'type'; // 你在打字：跟着拍爪
   return baseState();
 }
 function resolveState(s) {
-  // 沿回退链找到第一个有素材的状态：talk → 当前基础状态 → idle
+  // 沿回退链找到第一个有素材的状态：talk / watch → 当前基础状态，nudge → urgent，最后都回到 idle
   const chain = [s];
-  if (s === 'talk') chain.push(baseState());
+  if (s === 'talk' || s === 'watch') chain.push(baseState());
+  if (s === 'nudge') chain.push('urgent');
   chain.push('idle');
   return chain.find((x) => sprites[x] && sprites[x].length) || null;
 }
@@ -116,24 +121,28 @@ function setRadioOpen(open) {
 }
 document.getElementById('rOff').addEventListener('click', () => setRadioOpen(false));
 document.getElementById('rMini').addEventListener('click', () => setRadioOpen(true));
-// 歌名：太长就循环滚动
+// 歌名：太长就滚动。性能：透明窗口里任何持续动画都会让整窗不停重绘（实测空闲时占掉一个核的 20%），
+// 所以只在换歌后滚 3 遍、或鼠标悬停在收音机上时滚动；没在播放就不滚
 function showMediaInfo(info) {
-  const text = info && info.title ? `♪ ${info.title}${info.artist ? ' - ' + info.artist : ''}` : '♪ 没有在播放';
+  const text = info && info.title ? `♪ ${info.title}${info.artist ? ' - ' + info.artist : ''}` : '♪ 无媒体播放';
   const span = rTitle.firstElementChild;
-  if (span.dataset.t !== text) {
+  const playing = !!(info && info.playing);
+  if (span.dataset.t !== text || rTitle.dataset.playing !== String(playing)) {
     span.dataset.t = text;
+    rTitle.dataset.playing = String(playing);
     span.textContent = text;
     rTitle.title = text;
     rTitle.classList.remove('scroll');
     requestAnimationFrame(() => {
-      if (span.scrollWidth > rTitle.clientWidth) {
+      if (playing && span.scrollWidth > rTitle.clientWidth) {
         span.textContent = text + '　' + text; // 复制一份，滚动时首尾衔接
         rTitle.style.setProperty('--shift', '-50%');
         rTitle.classList.add('scroll');
       }
     });
   }
-  rPlay.textContent = info && info.playing ? '⏸' : '▶';
+  rPlay.textContent = playing ? '⏸' : '▶';
+  if (typeof careOnMedia === 'function') careOnMedia(info);
 }
 window.api.onMediaInfo(showMediaInfo);
 let radioWatching = false;
@@ -185,11 +194,16 @@ function renderPet(force) {
   } else {
     sprite.hidden = true;
     emoji.hidden = false;
-    emoji.textContent = EMOJI[s];
+    emoji.textContent = (persona.emoji && persona.emoji[s]) || EMOJI[s];
   }
   placeRadio();
 }
+// 帧动画：只有当前状态有多帧、或状态变了时才重画（单帧时每 500ms 重画一次纯属浪费：会触发布局计算）
 setInterval(() => {
+  const s = currentState();
+  const key = resolveState(s) || 'emoji:' + s;
+  const frames = sprites[resolveState(s)];
+  if (key === shownKey && !(frames && frames.length > 1)) return;
   frameIdx++;
   renderPet();
 }, 500);
@@ -200,6 +214,7 @@ const hintEl = document.getElementById('hint');
 // 任务列表收起、还有未完成事项时，宠物旁边一直挂着一条淡淡的提示（不自动弹出列表）
 function renderHint() {
   const show = pending().length > 0 && !bubbleVisible() && !reminder;
+  if (show && hintEl.classList.contains('hidden')) hintEl.textContent = L('hint') || '还有工作没完成哟~';
   hintEl.classList.toggle('hidden', !show);
   if (show) placeHint();
 }
@@ -226,68 +241,51 @@ function placeHint() {
   hintEl.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const CHEER_NORMAL = [
-  '加油！一件一件来，你可以的～', '先做最小的那一步，一步一脚印', '你已经很棒了，保持节奏就好',
-  '做完一项就小小奖励自己吧~', '慢慢来，比较快～', '今天也在认真生活，了不起！', '努力的你值得被鼓励~',
-];
-const CHEER_URGENT = [
-  '有紧急的事项，请优先处理', '先处理标红的任务！，不然你就要完蛋拉~', '冲刺!♿️ 冲刺!♿️ 冲!♿️',
-];
-const CHEER_FEW = ['快收工啦，冲刺一下！', '只剩一点点了，胜利在望～', '最后一段路，稳稳走完！'];
-const CHEER_NONE = ['任务全清空啦，你真厉害！', '今天的你超棒，好好休息一下吧～'];
-const DONE_TEXTS = ['又完成一项！👏', '干得漂亮！继续保持～', '搞定！离清空更近一步啦', '这简直就是老叟洗完头，干得漂亮啊'];
+// ---------- 秘书人设：名字、称呼、所有台词都来自 persona（renderer/persona.default.json + 角色文件夹的 persona.json） ----------
+let persona = { name: '小秘书', userCall: '你', emoji: {}, bondNames: [], lines: {} };
+function fillText(s, vars = {}) {
+  return String(s).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : k === 'name' ? persona.name : k === 'user' ? persona.userCall : m));
+}
+// 随机取一句台词并替换占位符；没有这项台词时返回空串
+function L(key, vars) {
+  const arr = persona.lines[key];
+  return arr && arr.length ? fillText(pick(arr), vars) : '';
+}
 function cheerPhrase() {
   const p = pending();
-  if (!p.length) return pick(CHEER_NONE);
-  if (p.some(isUrgent)) return pick(CHEER_URGENT);
-  if (p.length <= 2) return pick(CHEER_FExW);
-  return pick(CHEER_NORMAL);
+  if (!p.length) return L('cheerNone');
+  if (p.some(isUrgent)) return L('cheerUrgent');
+  if (p.length <= 2) return L('cheerFew');
+  return L('cheerNormal');
 }
 
-const REMINDERS = [
-  { key: 'eye', setting: 'eyeMinutes', icon: '👀', texts: [
-    '盯屏幕有一阵子啦，看看 6 米外的东西 20 秒，放松一下眼睛～', '眨眨眼、转转眼珠，让眼睛休息一会儿吧', '护眼时间：远眺 20 秒，再继续加油！'] },
-  { key: 'water', setting: 'waterMinutes', icon: '💧', texts: [
-    '该喝水啦！来一杯吧～', '补充水分，脑子转得更快 💧', '喝口水再继续，身体会感谢你的'] },
-  { key: 'move', setting: 'moveMinutes', icon: '🚶', texts: [
-    '坐太久啦，站起来走动一下、伸个懒腰吧！', '起来活动活动肩颈和腿～', '离开座位走几步，回来效率更高！'] },
-];
-const nextDue = {};
-function armReminders() {
-  const now = Date.now();
-  for (const r of REMINDERS) {
-    const m = +settings[r.setting] || 0;
-    if (!nextDue[r.key] || nextDue[r.key].m !== m) nextDue[r.key] = { m, at: now + m * 60000 };
-  }
-}
+// 宠物旁的提醒小对话框。排队、优先级、何时弹出都由 care.js 决定，这里只负责显示一条。
+// r: { icon, text, actions?: [{ label, fn, primary? }] }；ms 省略时按设置的停留秒数（0 = 点了才消失）
 function showReminder(r, ms) {
-  // 提醒默认按设置的秒数；0 表示不自动消失，点一下才关
   if (ms === undefined) ms = settings.reminderSeconds > 0 ? settings.reminderSeconds * 1000 : Infinity;
-  reminder = { icon: r.icon, text: r.text, until: Date.now() + ms };
+  reminder = { icon: r.icon, text: r.text, actions: r.actions || [], until: Date.now() + ms };
   renderCheer();
   renderPet();
 }
 function clearReminder() {
+  if (!reminder) return;
   reminder = null;
   renderCheer();
   renderPet();
+  if (typeof careNext === 'function') careNext(); // 队列里还有就接着弹
 }
-cheerEl.addEventListener('click', () => reminder && clearReminder());
+cheerEl.addEventListener('click', (e) => {
+  if (!reminder) return;
+  const b = e.target.closest('button[data-i]');
+  const act = b && reminder.actions[+b.dataset.i];
+  // 没点按钮、只是点掉：重要提醒会在几分钟后再催（死缠烂打）
+  if (!act && typeof careOnIgnore === 'function') careOnIgnore();
+  clearReminder();
+  if (act) act.fn();
+});
 setInterval(() => {
-  const now = Date.now();
-  if (reminder) {
-    if (now > reminder.until) clearReminder();
-    return;
-  }
-  for (const r of REMINDERS) {
-    const d = nextDue[r.key];
-    if (d && d.m > 0 && now >= d.at) {
-      d.at = now + d.m * 60000;
-      showReminder({ icon: r.icon, text: pick(r.texts) });
-      break; // 一次只弹一条，别的顺延到下一轮
-    }
-  }
-}, 5000);
+  if (reminder && Date.now() > reminder.until) clearReminder();
+}, 1000);
 
 function renderCheer() {
   renderHint();
@@ -302,6 +300,15 @@ function renderCheer() {
     cheerEl.replaceChildren();
     if (reminder) cheerEl.append(el('span', 'ico', reminder.icon));
     cheerEl.append(document.createTextNode(text));
+    if (reminder && reminder.actions.length) {
+      const row = el('div', 'acts');
+      reminder.actions.forEach((a, i) => {
+        const b = el('button', a.primary ? 'primary' : null, a.label);
+        b.dataset.i = i;
+        row.append(b);
+      });
+      cheerEl.append(row);
+    }
     cheerEl.dataset.text = text;
   }
   cheerEl.classList.toggle('reminder', !!reminder);
@@ -389,21 +396,23 @@ function bubbleCourseRow(c, now) {
   const bar = el('div', 'cbar');
   bar.style.background = courseColor(c.name);
   const body = el('div', 'cbody');
-  const name = el('div', 'cname');
-  name.append(document.createTextNode(c.name + ' '), el('span', 'mode ' + c.mode, MODE_LABEL[c.mode]));
+  // 第一行：时间（和“进行中 / 下一节”标记）；下面才是课程内容
+  const time = el('div', 'ctime', `${c.start}–${c.end}`);
   if (now) {
     const cur = now.getHours() * 60 + now.getMinutes();
     if (cur >= hm2min(c.start) && cur < hm2min(c.end)) {
       row.classList.add('now');
-      name.append(el('span', 'tagnow', '进行中'));
+      time.append(el('span', 'tagnow', '进行中'));
     } else if (cur < hm2min(c.start) && !coursesOnDate(courses, dateToKey(now)).some((x) => cur < hm2min(x.start) && hm2min(x.start) < hm2min(c.start))) {
-      name.append(el('span', 'tagnext', '下一节'));
+      time.append(el('span', 'tagnext', '下一节'));
     }
   }
-  body.append(name);
+  const name = el('div', 'cname');
+  name.append(document.createTextNode(c.name + ' '), el('span', 'mode ' + c.mode, MODE_LABEL[c.mode]));
+  body.append(time, name);
   const info = [c.teacher && `👤 ${c.teacher}`, ...courseWhere(c)].filter(Boolean).join('  ');
   if (info) body.append(el('div', 'cinfo', info));
-  row.append(bar, el('div', 'ctime', `${c.start}–${c.end}`), body);
+  row.append(bar, body);
   return row;
 }
 // 列表视图顶部的一行：今天有几节课、下一节是什么
@@ -429,7 +438,7 @@ function bubbleTaskRow(t) {
   const body = el('div', 'body');
   body.append(el('div', 't-title', taskTitle(t)));
   if (taskBody(t)) body.append(el('div', 't-sub', taskBody(t)));
-  if (t.due) body.append(el('div', 'meta' + (isOverdue(t) ? ' over' : ''), (isOverdue(t) ? '已逾期 ' : '截止 ') + fmtDue(t.due)));
+  if (t.due) body.append(el('div', 'meta' + (isOverdue(t) ? ' over' : ''), (isOverdue(t) ? '已逾期 ' : '截止 ') + fmtDue(t.due) + (t.repeat ? ` · 🔁 ${repeatLabel(t.repeat)}` : '')));
   if ((t.links && t.links.length) || (t.imageUrls && t.imageUrls.length)) {
     const chips = el('div', 'chips');
     for (const l of t.links || []) {
@@ -463,6 +472,17 @@ function bubbleTaskRow(t) {
   return row;
 }
 
+// 对话框底部右侧：速记 + 管理
+function footLinks() {
+  const box = el('span', 'links');
+  const quick = el('span', 'link', '⚡ 速记');
+  quick.title = `一句话记任务，如“明天下午3点交报告!”（快捷键 ${settings.quickAddKey || '未设置'}）`;
+  quick.onclick = () => window.api.quickOpen();
+  const open = el('span', 'link', '＋管理');
+  open.onclick = () => window.api.openManager();
+  box.append(quick, open);
+  return box;
+}
 function focusTask(id) {
   focusId = id;
   renderBubble();
@@ -494,14 +514,14 @@ function renderBubble() {
   bubbleBody.append(head);
   const cl = todayCourseLine();
   if (cl) bubbleBody.append(cl);
+  const nl = careNextDueLine();
+  if (nl) bubbleBody.append(nl);
 
   for (const t of p) bubbleBody.append(bubbleTaskRow(t));
 
   const foot = el('div', 'foot');
-  foot.append(el('span', null, ''));
-  const open = el('span', 'link', '＋添加 / 管理');
-  open.onclick = () => window.api.openManager();
-  foot.append(open);
+  foot.append(careBondBadge());
+  foot.append(footLinks());
   bubbleBody.append(foot);
 }
 
@@ -590,10 +610,8 @@ function renderBubbleCalendar() {
   for (const t of items) bubbleBody.append(bubbleTaskRow(t));
 
   const foot = el('div', 'foot');
-  foot.append(el('span', null, ''));
-  const open = el('span', 'link', '＋添加 / 管理');
-  open.onclick = () => window.api.openManager();
-  foot.append(open);
+  foot.append(careBondBadge());
+  foot.append(footLinks());
   bubbleBody.append(foot);
 }
 bcal.addEventListener('click', () => {
@@ -674,16 +692,20 @@ function outsideRect(base, c) {
 }
 
 // 宠物“看得见”的范围：用图片不透明区域（主进程算好的包围盒），不是整个画布，这样对话框能挪进透明留白里
+// 用 offset* 而不是 getBoundingClientRect：宠物身上的动画（摸头、律动、晃晕）有 transform，不能让周围的对话框跟着抖
 function visRect() {
+  const pr = petWrap.getBoundingClientRect();
+  const node = sprite.hidden ? emoji : sprite;
+  const r = { left: pr.left + node.offsetLeft, top: pr.top + node.offsetTop, width: node.offsetWidth, height: node.offsetHeight };
   const box = sprites._boxes && sprites._boxes[sprite.getAttribute('src')];
   if (!sprite.hidden && box) {
-    const r = sprite.getBoundingClientRect();
     return {
       left: r.left + box.l * r.width, right: r.left + box.r * r.width,
       top: r.top + box.t * r.height, bottom: r.top + box.b * r.height,
     };
   }
-  return (sprite.hidden ? emoji : petWrap).getBoundingClientRect();
+  if (!r.width) return pr;
+  return { left: r.left, right: r.left + r.width, top: r.top, bottom: r.top + r.height };
 }
 
 // 对话框的位置 = 默认位置 + 用户偏移。优先级：一定要完整显示在屏幕内 > 不盖住宠物的可见部分
@@ -808,26 +830,50 @@ async function doLayout() {
   const side = fits({ left: nb.right, right: nb.right + w, top, bottom: top + h }) ? 'r' : 'l';
   if (bside.dataset.s !== side) bside.dataset.s = side;
 }
-setInterval(async () => {
-  // 保险：任何情况下藏起来的画面都不能一直不显示
-  if (!layoutBusy && stage.style.visibility === 'hidden') stage.style.visibility = '';
-  if (resizing || layoutBusy) return; // 缩放过程中锁定按钮位置；换边过程中不许用旧快照覆盖 env
-  const snap = await window.api.getEnv();
-  if (layoutBusy) return; // 等待期间开始了换边：这份快照已过时，丢弃
-  env = snap;
-  updateLayout();
-}, 150);
+// 窗口位置 / 屏幕信息轮询：拖动、缩放、调对话框时 150ms 一次保证跟手；平时 1 秒一次就够（省 CPU）
+const busyLayout = () => dragging || resizing || down || bubbleMoving || bubbleResizing || stage.style.visibility === 'hidden';
+let lastEnvKey = '';
+let envTimer = 0;
+let envPolling = false;
+// 开始拖动 / 缩放时立刻切到快速轮询，不用等满 1 秒
+function kickEnv() {
+  if (envPolling) return;
+  clearTimeout(envTimer);
+  pollEnv();
+}
+async function pollEnv() {
+  envPolling = true;
+  try {
+    // 保险：任何情况下藏起来的画面都不能一直不显示
+    if (!layoutBusy && stage.style.visibility === 'hidden') stage.style.visibility = '';
+    if (resizing || layoutBusy) return; // 缩放过程中锁定按钮位置；换边过程中不许用旧快照覆盖 env
+    const snap = await window.api.getEnv();
+    if (layoutBusy) return; // 等待期间开始了换边：这份快照已过时，丢弃
+    env = snap;
+    // 平时位置没变、也没有对话框 / 提醒要摆放，就不重排（重排要读很多元素尺寸）
+    const k = snap && JSON.stringify(snap);
+    if (k === lastEnvKey && !busyLayout() && !bubbleVisible() && !reminder) return;
+    lastEnvKey = k;
+    updateLayout();
+  } finally {
+    envPolling = false;
+    envTimer = setTimeout(pollEnv, busyLayout() ? 150 : 1000);
+  }
+}
+pollEnv();
 
 // ---------- 交互：拖动 / 缩放 / 点击 / 穿透 ----------
 petWrap.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   down = { sx: e.screenX, sy: e.screenY, moved: false };
+  kickEnv();
 });
 grip.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   e.stopPropagation();
   e.preventDefault();
   resizing = true;
+  kickEnv();
   petWrap.classList.add('resizing');
   window.api.resizeStart(grip.dataset.c.includes('l') ? -1 : 1);
 });
@@ -893,8 +939,10 @@ window.addEventListener('mousemove', (e) => {
       window.api.dragStart(); // 之后由主进程跟随鼠标
       renderPet();
     }
+    if (dragging) careOnDragMove(e);
     return;
   }
+  careOnHover(e, !!(hov && hov.closest('#petWrap')));
   // 透明区域鼠标穿透
   const t = document.elementFromPoint(e.clientX, e.clientY);
   const interactive = !!(t && (t.closest('#bubble') || t.closest('#petWrap') || t.closest('#cheer')));
@@ -931,6 +979,7 @@ window.addEventListener('mouseup', () => {
     petWrap.classList.remove('dragging');
     window.api.loopEnd();
     renderPet();
+    careOnDrop();
   } else if (bubbleVisible()) {
     hideBubble();
   } else {
@@ -959,7 +1008,7 @@ function applySettings() {
   document.documentElement.dataset.theme = settings.bubbleTheme === 'dark' ? 'dark' : 'light';
   document.documentElement.style.setProperty('--pet-h', settings.petHeight + 'px');
   applyBubbleVars();
-  armReminders();
+  careSettingsChanged();
   renderCheer();
 }
 window.api.onTasks((t) => {
@@ -967,6 +1016,7 @@ window.api.onTasks((t) => {
   renderHint();
   if (bubbleVisible()) renderBubble();
   renderPet();
+  careOnData(); // 新任务 / 改了截止时间：立刻重算提醒
 });
 window.api.onSettings((s) => {
   if (bubbleResizing || bubbleMoving) return;
@@ -980,22 +1030,23 @@ window.api.onSprites((s) => {
   sprites = s;
   renderPet(true);
 });
-window.api.onTaskCompleted(() => {
-  if (settings.cheerEnabled !== false) showReminder({ icon: '🎉', text: pick(DONE_TEXTS) }, settings.cheerSeconds > 0 ? settings.cheerSeconds * 1000 : 4000);
-  happyUntil = Date.now() + 3000;
-  renderPet();
-  setTimeout(() => renderPet(), 3100);
-});
 window.api.onCourses((c) => {
   courses = c;
+  if (bubbleVisible()) renderBubble();
+  careOnData();
+});
+window.api.onPersona((p) => {
+  persona = p;
+  renderPet(true);
   if (bubbleVisible()) renderBubble();
 });
 window.api.onZone((z) => document.documentElement.style.setProperty('--zone', z + 'px'));
 window.api.onToggleBubble(() => (bubbleVisible() ? hideBubble() : ((pinned = true), showBubble(false))));
 
 (async () => {
-  [tasks, settings, sprites, courses] = await Promise.all([window.api.getTasks(), window.api.getSettings(), window.api.getSprites(), window.api.getCourses()]);
+  [tasks, settings, sprites, courses, persona] = await Promise.all([window.api.getTasks(), window.api.getSettings(), window.api.getSprites(), window.api.getCourses(), window.api.getPersona()]);
   applySettings();
   renderPet(true);
   renderHint();
+  careStart();
 })();

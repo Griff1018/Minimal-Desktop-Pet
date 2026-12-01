@@ -1,0 +1,49 @@
+[package]
+name = "ez-pet"
+version = "1.0.0"
+description = "EZ Pet - 桌面宠物 + 待办 / 课程表管理（Tauri 版）"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "protocol-asset", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+ureq = { version = "2", default-features = false, features = ["json"] }
+base64 = "0.22"
+png = "0.17"
+notify = { version = "6", default-features = false }
+trash = "5"
+tauri-winrt-notification = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_HiDpi",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_LibraryLoader",
+  "Win32_System_WinRT",
+  "Foundation",
+  "Media_Control",
+] }
+
+# 小 exe：按体积优化、整体链接、去掉调试符号
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
