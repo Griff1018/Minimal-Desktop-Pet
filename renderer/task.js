@@ -15,7 +15,10 @@ function render() {
     onRestore: () => window.api.updateTask(t.id, { done: false }),
   });
 }
-const applyTheme = (s) => (document.documentElement.dataset.theme = s.bubbleTheme || 'light');
+const applyTheme = (s) => {
+  document.documentElement.dataset.theme = s.bubbleTheme || 'light';
+  if (i18nSettings(s)) render();
+};
 
 window.api.onTasks((t) => {
   tasks = t;

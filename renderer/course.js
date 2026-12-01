@@ -13,8 +13,10 @@ function courseColor(name) {
   for (const ch of name || '') h = (h * 31 + ch.codePointAt(0)) >>> 0;
   return COURSE_COLORS[h % COURSE_COLORS.length];
 }
-const WEEKDAY_CN = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-const MODE_LABEL = { online: '线上', offline: '线下', hybrid: '线上+线下' };
+// 取值时自动按界面语言翻译（i18n.js 没加载时就是普通的表）
+const i18nT = (o) => (typeof i18nTable === 'function' ? i18nTable(o) : o);
+const WEEKDAY_CN = i18nT(['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']);
+const MODE_LABEL = i18nT({ online: '线上', offline: '线下', hybrid: '线上+线下' });
 
 const keyToDate = (k) => {
   const [y, m, d] = k.split('-').map(Number);
@@ -44,11 +46,12 @@ function coursesOnDate(list, key) {
 }
 // 重复规则的简短描述
 function courseRangeText(c) {
-  if (c.until && c.from && c.until === c.from) return `仅 ${c.from.slice(5)}`;
+  const tr = (x) => (typeof T === 'function' ? T(x) : x);
+  if (c.until && c.from && c.until === c.from) return tr(`仅 ${c.from.slice(5)}`);
   const parts = [];
-  if (c.interval > 1) parts.push(`每 ${c.interval} 周`);
+  if (c.interval > 1) parts.push(tr(`每 ${c.interval} 周`));
   if (c.from || c.until) parts.push(`${c.from ? c.from.slice(5) : '…'} ~ ${c.until ? c.until.slice(5) : '…'}`);
-  return parts.join(' · ') || '每周';
+  return parts.join(' · ') || tr('每周');
 }
 
 // 课程统计：门数按课程名去重（周一周三各一节的同一门课只算 1 门），学分按门累计（同名多条取其中最大的学分）。

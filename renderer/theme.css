@@ -1,77 +1,80 @@
-/* 对话框 / 任务详情窗口共用的主题与内容样式
-   亮色：参考配图——浅灰底、电光蓝细线稿、淡蓝色块、等宽字体、十字标记
-   暗色：VS Code Dark+ 配色 */
+/* 宠物对话框 / 任务详情窗口 / 速记框共用的主题与内容样式
+   风格和管理窗口统一（参考 Vault）：蓝图配色、细边框、大圆角、柔和阴影
+   🎨 可自定义：改下面的 --b-* 变量就能给对话框换色（详见 CUSTOMIZE.md「主题配色」）
+   注意：宠物窗口是透明窗口，这里不要加 backdrop-filter / 持续动画（会让整窗不停重绘） */
 :root, [data-theme="light"] {
-  --b-bg: #f6f6f4;
-  --b-fg: #14148a;
-  --b-sub: #6870b8;
-  --b-border: #2323f5;
-  --b-bw: 1.5px;
-  --b-line: #c6d1ec;
-  --b-tint: #e4edf8;
-  --b-accent: #2323f5;
+  --b-bg: #fbfbfd;
+  --b-fg: #10122e;
+  --b-sub: #6a70a6;
+  --b-border: #c9cdee;
+  --b-bw: 1px;
+  --b-line: #e3e5f3;
+  --b-tint: #eceef9;
+  --b-accent: #1f2bff;
   --b-accent-fg: #ffffff;
-  --b-chip-bg: #e4edf8;
-  --b-chip-fg: #2323f5;
+  --b-chip-bg: rgba(31, 43, 255, .08);
+  --b-chip-fg: #1f2bff;
   --b-btn-bg: #ffffff;
-  --b-warn: #e5484d;
+  --b-warn: #d11f3a;
   --b-p3: #e5383b;
   --b-p2: #f2a000;
   --b-p1: #2fa84f;
-  --b-ok: #2323f5;
-  --b-shadow: 0 2px 0 rgba(35,35,245,.12), 0 8px 20px rgba(35,35,245,.16);
-  --b-radius: 3px;
-  --b-font: "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
-  --g-bg: #2323f5;
+  --b-ok: #1f2bff;
+  --b-shadow: 0 2px 4px rgba(16,18,46,.06), 0 12px 28px rgba(31,43,255,.14);
+  --b-radius: 12px;
+  --b-font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --b-mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  --g-bg: #1f2bff;
   --g-fg: #ffffff;
-  --head-prefix: ">> ";
-  --deco: block;
+  --head-prefix: "";
+  --deco: none;
 }
 [data-theme="dark"] {
-  --b-bg: #1e1e1e;
-  --b-fg: #d4d4d4;
-  --b-sub: #858585;
-  --b-border: #454545;
+  --b-bg: #151517;
+  --b-fg: #ececf0;
+  --b-sub: #85858f;
+  --b-border: #3a3a42;
   --b-bw: 1px;
-  --b-line: #3c3c3c;
-  --b-tint: #252526;
-  --b-accent: #0e639c;
-  --b-accent-fg: #ffffff;
-  --b-chip-bg: #2d2d30;
-  --b-chip-fg: #3794ff;
-  --b-btn-bg: #2d2d30;
-  --b-warn: #f14c4c;
-  --b-p3: #f14c4c;
-  --b-p2: #cca700;
-  --b-p1: #89d185;
-  --b-ok: #89d185;
-  --b-shadow: 0 4px 16px rgba(0,0,0,.55);
-  --b-radius: 6px;
-  --b-font: "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  --g-bg: #3c3c3c;
-  --g-fg: #cccccc;
+  --b-line: #2a2a30;
+  --b-tint: #1d1d20;
+  --b-accent: #6f8aff;
+  --b-accent-fg: #0a0a0c;
+  --b-chip-bg: rgba(111, 138, 255, .14);
+  --b-chip-fg: #93a7ff;
+  --b-btn-bg: #1d1d20;
+  --b-warn: #ff6b82;
+  --b-p3: #ff6b6b;
+  --b-p2: #e6b422;
+  --b-p1: #6fcf7f;
+  --b-ok: #6f8aff;
+  --b-shadow: 0 2px 4px rgba(0,0,0,.4), 0 14px 32px rgba(0,0,0,.5);
+  --b-radius: 12px;
+  --b-font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --b-mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  --g-bg: #3a3a42;
+  --g-fg: #ececf0;
   --head-prefix: "";
   --deco: none;
 }
 
 /* ---------- 列表 ---------- */
-.head { font-weight: 700; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+.head { font-weight: 700; margin-bottom: 8px; letter-spacing: -.01em; display: flex; justify-content: space-between; align-items: center; }
 .head span:first-child::before { content: var(--head-prefix); color: var(--b-accent); }
 .warn { color: var(--b-warn); }
-.task { display: flex; gap: 8px; padding: 6px 4px; border-top: 1px dashed var(--b-line); cursor: pointer; border-radius: var(--b-radius); }
+.task { display: flex; gap: 8px; padding: 7px 6px; border-top: 1px solid var(--b-line); cursor: pointer; border-radius: var(--b-radius); }
 .task:first-of-type { border-top: none; }
 .task:hover { background: var(--b-tint); }
-.bar { width: 5px; border-radius: 2px; flex: none; }
+.bar { width: 4px; border-radius: 4px; flex: none; }
 .p3 .bar { background: var(--b-p3); } .p2 .bar { background: var(--b-p2); } .p1 .bar { background: var(--b-p1); }
 .body { flex: 1; min-width: 0; }
 .text { word-break: break-word; white-space: pre-wrap; }
 .t-title { font-weight: 700; word-break: break-word; }
 .t-sub { color: var(--b-sub); font-size: 12px; margin-top: 1px; white-space: pre-wrap; word-break: break-word;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.meta { font-size: 11px; color: var(--b-sub); margin-top: 2px; }
+.meta { font: 11px var(--b-mono); color: var(--b-sub); margin-top: 3px; }
 .meta.over { color: var(--b-warn); font-weight: 700; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.chip { font-size: 11px; background: var(--b-chip-bg); color: var(--b-chip-fg); border-radius: var(--b-radius); padding: 1px 8px; cursor: pointer;
+.chip { font-size: 11px; background: var(--b-chip-bg); color: var(--b-chip-fg); border-radius: 99px; padding: 1px 8px; cursor: pointer;
   max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip:hover { filter: brightness(1.1); text-decoration: underline; }
 .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: var(--b-radius); border: 1px solid var(--b-line); cursor: pointer; }
@@ -83,10 +86,11 @@
 .link:hover { text-decoration: underline; }
 
 /* ---------- 课程（对话框日历下方 / 列表顶部） ---------- */
-.bcourse { display: flex; gap: 6px; align-items: flex-start; padding: 4px 4px; border-top: 1px dashed var(--b-line); border-radius: var(--b-radius); }
+.bcourse { display: flex; gap: 6px; align-items: flex-start; padding: 5px 6px; border-top: 1px solid var(--b-line); border-radius: var(--b-radius); }
 .bcourse:first-of-type { border-top: none; }
 .bcourse .cbar { width: 4px; align-self: stretch; border-radius: 2px; flex: none; }
-.bcourse .ctime { font-variant-numeric: tabular-nums; font-size: 11px; color: var(--b-sub); white-space: nowrap; padding-top: 1px; }
+.bcourse .cbody { flex: 1; min-width: 0; }
+.bcourse .ctime { font-variant-numeric: tabular-nums; font-size: 11px; color: var(--b-sub); white-space: nowrap; }
 .bcourse .cname { font-weight: 700; word-break: break-word; }
 .bcourse .cinfo { font-size: 11px; color: var(--b-sub); word-break: break-all; }
 .bcourse.now { background: var(--b-tint); }
@@ -96,12 +100,16 @@
 .tagnow { font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--b-warn); color: #fff; margin-left: 4px; }
 .tagnext { font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--b-accent); color: var(--b-accent); margin-left: 4px; }
 .cline { font-size: 12px; color: var(--b-sub); margin: -2px 0 6px; }
+.cline.soon { color: var(--b-p3); font-weight: 700; }
+.foot .dnd { color: var(--b-sub); white-space: nowrap; }
+.foot .links { display: flex; gap: 10px; flex: none; }
 .bcal-d .cdot { position: absolute; right: 3px; top: 3px; width: 4px; height: 4px; border-radius: 1px; background: var(--b-chip-fg); }
 .bcal-d.today .cdot { background: var(--b-accent-fg); }
 
 /* ---------- 任务聚焦 / 详情 ---------- */
-.btn { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--b-border); background: var(--b-btn-bg); color: var(--b-fg);
-  border-radius: var(--b-radius); cursor: pointer; }
+.btn { font: inherit; font-size: 12px; padding: 4px 11px; border: 1px solid var(--b-border); background: var(--b-btn-bg); color: var(--b-fg);
+  border-radius: 8px; cursor: pointer; }
+.btn:hover { border-color: var(--b-accent); color: var(--b-accent); }
 .btn:hover { background: var(--b-tint); }
 .btn.primary { background: var(--b-accent); border-color: var(--b-accent); color: var(--b-accent-fg); }
 .btn.primary:hover { filter: brightness(1.12); }

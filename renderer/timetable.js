@@ -20,7 +20,7 @@ function courseCard(c) {
   const info = [c.teacher && `👤 ${c.teacher}`, ...courseWhere(c)].filter(Boolean).join('   ');
   if (info) body.append(el('div', 'cc-info', info));
   card.append(el('div', 'cc-time', `${c.start}–${c.end}`), body);
-  card.title = '点击编辑这门课';
+  card.title = T('点击编辑这门课');
   card.onclick = () => {
     setView('tt');
     openCourseForm(c);
@@ -120,6 +120,14 @@ function renderTimetable() {
     d.append(document.createTextNode(label), el('b', null, value), document.createTextNode(unit));
     sum.append(d);
   };
+  if (USER_MODE === 'work') {
+    // 上班族：只看有几个日程、每周占多少小时
+    stat('📅 日程 ', String(st.courses), ' 个');
+    stat('⏱ 每周 ', fmtNum(st.weeklyHours), ' 小时');
+    $('ttEmpty').hidden = courses.length > 0;
+    $('ttGrid').hidden = courses.length === 0;
+    return renderCourseList();
+  }
   stat('📚 课程 ', String(st.courses), ' 门');
   stat('🗓 每周 ', fmtNum(st.sessions), ' 节');
   if (st.oneOff) sum.append(el('div', 'none', `另有 ${st.oneOff} 节单次课（不计入每周）`));
@@ -154,7 +162,7 @@ function renderCourseList() {
     const edit = el('button', null, '编辑');
     edit.onclick = () => openCourseForm(c);
     const del = el('button', 'danger', '删除');
-    del.onclick = () => confirm(`删除课程“${c.name}”（${WEEKDAY_CN[c.weekday]} ${c.start}）？`) && window.api.deleteCourse(c.id);
+    del.onclick = () => confirm(T('删除课程“{name}”（{when}）？', { name: c.name, when: `${WEEKDAY_CN[c.weekday]} ${c.start}` })) && window.api.deleteCourse(c.id);
     acts.append(edit, del);
     row.append(dot, main, acts);
     box.append(row);
@@ -190,8 +198,8 @@ function setFormMode(mode) {
   $('cModeOffline').classList.toggle('on', mode === 'offline');
   $('cModeOnline').classList.toggle('on', mode === 'online');
   $('cModeHybrid').classList.toggle('on', mode === 'hybrid');
-  $('cPlaceLabel').textContent = mode === 'online' ? '会议链接 / 平台' : '教室 / 地点';
-  $('cPlace').placeholder = mode === 'online' ? '例如：https://zoom.us/j/…  或  腾讯会议 123 456' : '例如：B3-201';
+  $('cPlaceLabel').textContent = mode === 'online' ? T('会议链接 / 平台') : T('教室 / 地点');
+  $('cPlace').placeholder = mode === 'online' ? T('例如：https://zoom.us/j/…  或  腾讯会议 123 456') : T('例如：B3-201');
   $('cLinkWrap').hidden = mode !== 'hybrid';
 }
 $('cModeOffline').onclick = () => setFormMode('offline');
@@ -202,7 +210,7 @@ function openCourseForm(c) {
   editingCourseId = c ? c.id : null;
   $('ttForm').hidden = false;
   $('ttView').classList.add('editing');
-  $('ttFormTitle').textContent = c ? '编辑课程' : '添加课程';
+  $('ttFormTitle').textContent = T(c ? '编辑课程' : '添加课程');
   $('cName').value = c ? c.name : '';
   $('cTeacher').value = c ? c.teacher : '';
   $('cCredit').value = c && c.credit != null ? c.credit : '';
@@ -235,8 +243,8 @@ $('ttSave').onclick = async () => {
     alert(msg);
     if (id) $(id).focus();
   };
-  if (!name) return bad('请填写课程名称', 'cName');
-  if (!days.length) return bad('请至少选择一个上课的星期');
+  if (!name) return bad(T('请填写课程名称'), 'cName');
+  if (!days.length) return bad(T('请至少选择一个上课的星期'));
   if (!start || !end) return bad('时间格式不对，请填 24 小时制，例如 08:30', start ? 'cEnd' : 'cStart');
   if (hm2min(end) <= hm2min(start)) return bad('结束时间要晚于开始时间', 'cEnd');
   const from = $('cFrom').value || null;
@@ -259,7 +267,7 @@ $('ttSave').onclick = async () => {
     if (days.length > 1) await window.api.addCourses(days.slice(1).map((weekday) => ({ ...base, weekday })));
   } else {
     const r = await window.api.addCourses(days.map((weekday) => ({ ...base, weekday })));
-    if (r && r.skipped) flashStatus(`已有完全相同的课程，跳过 ${r.skipped} 条重复`);
+    if (r && r.skipped) flashStatus(T('已有完全相同的课程，跳过 {n} 条重复', { n: r.skipped }));
   }
   closeCourseForm();
 };
@@ -283,7 +291,7 @@ $('ttThisWeek').onclick = () => {
   ttWeek = mondayOf(new Date());
   renderTimetable();
 };
-$('ttClear').onclick = () => confirm('确定清空整个课程表？（所有课程都会删除）') && window.api.clearCourses();
+$('ttClear').onclick = () => confirm(T('确定清空整个课程表？（所有课程都会删除）')) && window.api.clearCourses();
 
 // ---------- .ics 导入 + 预览 ----------
 let importState = null; // { courses: [{…, _on, _dup}], skipped }
@@ -451,7 +459,7 @@ $('imGo').onclick = async () => {
     });
   const r = await window.api.importCourses({ list, replaceIcs: $('imReplace').checked });
   closeImport();
-  flashStatus(`已导入 ${r ? r.added : list.length} 条课程` + (r && r.skipped ? `，自动跳过 ${r.skipped} 条重复` : ''));
+  flashStatus(T('已导入 {n} 条课程', { n: r ? r.added : list.length }) + (r && r.skipped ? `，自动跳过 ${r.skipped} 条重复` : ''));
 };
 
 // ---------- 合并已有课程里时间重叠的线上 / 线下课程（用户逐组选择） ----------

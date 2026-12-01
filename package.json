@@ -1,43 +1,16 @@
 {
   "name": "desktop-pet-todo",
-  "version": "1.0.0",
-  "description": "Minimal Desktop Pet 轻量化桌宠 - to-do list and timetable on your desktop",
-  "main": "main.js",
+  "version": "2.0.0",
+  "description": "EZ Pet - to-do list and timetable on your desktop",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win nsis"
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "devDependencies": {
-    "electron": "^44.5.1",
-    "electron-builder": "^26.15.3"
+    "@tauri-apps/cli": "^2.13.0"
   },
-  "author": "desktop-pet",
-  "build": {
-    "appId": "com.local.desktoppettodo",
-    "productName": "Minimal Desktop Pet",
-    "directories": {
-      "output": "dist"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "renderer/**/*",
-      "build/icon.png"
-    ],
-    "extraResources": [
-      {
-        "from": "assets/pet",
-        "to": "pet"
-      }
-    ],
-    "win": {
-      "target": "nsis"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "include": "build/installer.nsh",
-      "runAfterFinish": true
-    }
-  }
+  "author": "desktop-pet"
 }

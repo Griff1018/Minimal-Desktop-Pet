@@ -1,18 +1,15 @@
 const bubble = document.getElementById('bubble');
 const bubbleBody = document.getElementById('bubbleBody');
-const bgrip = document.getElementById('bgrip');
-const bside = document.getElementById('bside');
+const btabs = document.getElementById('btabs');
+const hmenu = document.getElementById('hmenu');
 const stage = document.getElementById('stage');
-const bmove = document.getElementById('bmove');
-const bflip = document.getElementById('bflip');
-const bcal = document.getElementById('bcal');
 const zoneTop = document.getElementById('zoneTop');
 const zoneBottom = document.getElementById('zoneBottom');
 const petWrap = document.getElementById('petWrap');
 const sprite = document.getElementById('sprite');
 const emoji = document.getElementById('emoji');
 
-const EMOJI = { idle: '😺', talk: '😸', urgent: '🙀', happy: '😻', sleep: '😴', drag: '😿' };
+const EMOJI = { idle: '😺', talk: '😸', urgent: '🙀', happy: '😻', sleep: '😴', drag: '😿', type: '😼', watch: '🧐', nudge: '🙀' };
 const FALLBACK = { talk: null, urgent: 'idle', sleep: 'idle', happy: 'idle', drag: 'idle', idle: null };
 
 let tasks = [];
@@ -61,16 +58,24 @@ function baseState() {
   if (!p.length) return 'sleep';
   return p.some(isUrgent) ? 'urgent' : 'idle';
 }
+let voiceOn = false; // 聊天窗口在语音输入：宠物换成录音立绘（listen，没有就用 talk）
 function currentState() {
   if (dragging) return 'drag';
+  if (voiceOn) return 'listen';
   if (Date.now() < happyUntil) return 'happy';
+  if (typeof careIsNudging === 'function' && careIsNudging()) return 'nudge'; // 死缠烂打 / 抓到摸鱼
   if (bubbleVisible() || reminder) return 'talk';
+  if (typeof focusActive === 'function' && focusActive()) return 'watch'; // 专注中：监工
+  if (typeof careIsAway === 'function' && careIsAway()) return 'sleep'; // 你离开 / 好一会儿没动：它也睡一会儿
+  if (typeof careIsTyping === 'function' && careIsTyping()) return 'type'; // 你在打字：跟着拍爪
   return baseState();
 }
 function resolveState(s) {
-  // 沿回退链找到第一个有素材的状态：talk → 当前基础状态 → idle
+  // 沿回退链找到第一个有素材的状态：talk / watch → 当前基础状态，nudge → urgent，最后都回到 idle
   const chain = [s];
-  if (s === 'talk') chain.push(baseState());
+  if (s === 'listen') chain.push('talk');
+  if (s === 'talk' || s === 'watch' || s === 'listen') chain.push(baseState());
+  if (s === 'nudge') chain.push('urgent');
   chain.push('idle');
   return chain.find((x) => sprites[x] && sprites[x].length) || null;
 }
@@ -89,9 +94,9 @@ function wake(hovering) {
     }, DIM_DELAY);
   }
 }
-document.addEventListener('mouseleave', () => wake(false));
+document.addEventListener('mouseleave', () => (wake(false), typeof hoverMenu === 'function' && hoverMenu(false, false)));
 
-// ---------- 小收音机（一直显示，控制系统媒体键） ----------
+// ---------- 媒体条：有音乐 / 视频在放时出现在宠物脚下（歌名 + 上一首 / 暂停 / 下一首） ----------
 const radioEl = document.getElementById('radio');
 radioEl.addEventListener('mousedown', (e) => e.stopPropagation()); // 不触发宠物拖动
 radioEl.addEventListener('click', (e) => {
@@ -100,25 +105,20 @@ radioEl.addEventListener('click', (e) => {
 });
 radioEl.addEventListener('wheel', (e) => e.stopPropagation()); // 滚轮不缩放宠物
 for (const ev of ['dblclick', 'contextmenu']) radioEl.addEventListener(ev, (e) => e.stopPropagation());
-let radioOpen = true;
-try {
-  radioOpen = localStorage.getItem('radioOpen') !== '0';
-} catch {}
 const rTitle = document.getElementById('rTitle');
 const rPlay = document.getElementById('rPlay');
-function setRadioOpen(open) {
-  radioOpen = open;
-  try {
-    localStorage.setItem('radioOpen', open ? '1' : '0');
-  } catch {}
-  placeRadio();
-  updateLayout(); // 收音机占的位置变了，宠物缩放按钮要重新避让
-}
-document.getElementById('rOff').addEventListener('click', () => setRadioOpen(false));
-document.getElementById('rMini').addEventListener('click', () => setRadioOpen(true));
-// 歌名：太长就循环滚动
+const MEDIA_LINGER = 3 * 60000; // 暂停后再留 3 分钟（方便点继续），然后收起
+let media = { title: '', playing: false };
+let lastPlaying = 0;
+let lingerTimer = 0;
+let musicForced = false; // 点了悬停选项里的「音乐」：没在放也先露出来
+const mediaShown = () => musicForced || (settings.radioEnabled !== false && !!media.title && (media.playing || Date.now() - lastPlaying < MEDIA_LINGER));
 function showMediaInfo(info) {
-  const text = info && info.title ? `♪ ${info.title}${info.artist ? ' - ' + info.artist : ''}` : '♪ 没有在播放';
+  media = { title: (info && info.title) || '', artist: (info && info.artist) || '', playing: !!(info && info.playing) };
+  if (media.playing) lastPlaying = Date.now();
+  clearTimeout(lingerTimer);
+  if (!media.playing && media.title) lingerTimer = setTimeout(() => (placeRadio(), updateLayout()), MEDIA_LINGER + 500);
+  const text = media.title ? `♪ ${media.title}${media.artist ? ' - ' + media.artist : ''}` : musicForced ? T('♪ 现在没有在放的音乐') : '';
   const span = rTitle.firstElementChild;
   if (span.dataset.t !== text) {
     span.dataset.t = text;
@@ -127,45 +127,45 @@ function showMediaInfo(info) {
     rTitle.classList.remove('scroll');
     requestAnimationFrame(() => {
       if (span.scrollWidth > rTitle.clientWidth) {
-        span.textContent = text + '　' + text; // 复制一份，滚动时首尾衔接
-        rTitle.style.setProperty('--shift', '-50%');
+        span.textContent = text + '　' + text; // 复制一份，滚动时首尾衔接（只在悬停时滚）
         rTitle.classList.add('scroll');
       }
     });
   }
-  rPlay.textContent = info && info.playing ? '⏸' : '▶';
+  rPlay.textContent = media.playing ? '⏸' : '▶';
+  const was = !radioEl.classList.contains('hidden');
+  placeRadio();
+  if (was !== mediaShown()) updateLayout(); // 出现 / 收起：缩放按钮、对话框重新避让
+  if (typeof careOnMedia === 'function') careOnMedia(info);
 }
 window.api.onMediaInfo(showMediaInfo);
 let radioWatching = false;
 function placeRadio() {
-  const show = settings.radioEnabled !== false;
-  radioEl.classList.toggle('hidden', !show);
-  radioEl.classList.toggle('collapsed', !radioOpen);
-  const want = show && radioOpen;
+  // 一直留意有没有在放（开了这个设置才查）；只有在放时才显示
+  const want = settings.radioEnabled !== false || musicForced;
   if (want !== radioWatching) {
     radioWatching = want;
     window.api.mediaWatch(want);
   }
+  const show = mediaShown();
+  radioEl.classList.toggle('hidden', !show);
   if (!show) return;
   const pr = petWrap.getBoundingClientRect();
   const vis = visRect();
-  const w = radioEl.offsetWidth;
+  // 宽度跟着宠物：大约是看得见的身体宽度，限制在 9–16 个字宽
+  const fs = parseFloat(getComputedStyle(radioEl).fontSize);
+  const w = Math.min(Math.max(vis.right - vis.left, 9 * fs), 16 * fs);
+  radioEl.style.width = Math.round(w) + 'px';
   const h = radioEl.offsetHeight;
-  // 默认放在宠物左侧；那边放不下（屏幕边缘）就换到右侧。缩放把手之后会避开收音机（见 doLayout）
-  const leftPos = vis.left - pr.left - w - 8;
-  const rightPos = vis.right - pr.left + 8;
-  // 横向可用范围（相对宠物框）：不出窗口、不出屏幕
   const wa = env ? env.wa : null;
+  // 横向：对准身体中间；不出窗口、不出屏幕
   const xMin = Math.max(-pr.left + 2, wa ? wa.x + 2 - env.x - pr.left : -1e9);
   const xMax = Math.min(window.innerWidth - pr.left - w - 2, wa ? wa.x + wa.width - 2 - env.x - pr.left - w : 1e9);
-  const fitsAt = (x) => x >= xMin && x <= xMax;
-  let x = [leftPos, rightPos].find(fitsAt);
-  if (x === undefined) x = Math.min(Math.max(leftPos, xMin), Math.max(xMin, xMax)); // 两边都放不下：贴着屏幕边缘，尽量不出屏
-  // 纵向：贴着宠物脚边，但不能出屏幕（任务栏）或窗口
-  let y = pr.height - h - pr.height * 0.04;
+  const x = Math.min(Math.max((vis.left + vis.right) / 2 - pr.left - w / 2, xMin), Math.max(xMin, xMax));
+  // 纵向：脚下；下面放不下（窗口 / 屏幕底）就盖在脚上
   const yMin = Math.max(-pr.top + 2, wa ? wa.y + 2 - env.y - pr.top : -1e9);
   const yMax = Math.min(window.innerHeight - pr.top - h - 2, wa ? wa.y + wa.height - 2 - env.y - pr.top - h : 1e9);
-  y = Math.min(Math.max(y, yMin), Math.max(yMin, yMax));
+  const y = Math.min(Math.max(vis.bottom - pr.top + 4, yMin), Math.max(yMin, yMax));
   radioEl.style.left = Math.round(x) + 'px';
   radioEl.style.top = Math.round(y) + 'px';
 }
@@ -185,11 +185,16 @@ function renderPet(force) {
   } else {
     sprite.hidden = true;
     emoji.hidden = false;
-    emoji.textContent = EMOJI[s];
+    emoji.textContent = (persona.emoji && persona.emoji[s]) || EMOJI[s];
   }
   placeRadio();
 }
+// 帧动画：只有当前状态有多帧、或状态变了时才重画（单帧时每 500ms 重画一次纯属浪费：会触发布局计算）
 setInterval(() => {
+  const s = currentState();
+  const key = resolveState(s) || 'emoji:' + s;
+  const frames = sprites[resolveState(s)];
+  if (key === shownKey && !(frames && frames.length > 1)) return;
   frameIdx++;
   renderPet();
 }, 500);
@@ -200,6 +205,7 @@ const hintEl = document.getElementById('hint');
 // 任务列表收起、还有未完成事项时，宠物旁边一直挂着一条淡淡的提示（不自动弹出列表）
 function renderHint() {
   const show = pending().length > 0 && !bubbleVisible() && !reminder;
+  if (show && hintEl.classList.contains('hidden')) hintEl.textContent = L('hint') || '还有工作没完成哟~';
   hintEl.classList.toggle('hidden', !show);
   if (show) placeHint();
 }
@@ -226,68 +232,51 @@ function placeHint() {
   hintEl.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const CHEER_NORMAL = [
-  '加油！一件一件来，你可以的～', '先做最小的那一步，一步一脚印', '你已经很棒了，保持节奏就好',
-  '做完一项就小小奖励自己吧~', '慢慢来，比较快～', '今天也在认真生活，了不起！', '努力的你值得被鼓励~',
-];
-const CHEER_URGENT = [
-  '有紧急的事项，请优先处理', '先处理标红的任务！，不然你就要完蛋拉~', '冲刺!♿️ 冲刺!♿️ 冲!♿️',
-];
-const CHEER_FEW = ['快收工啦，冲刺一下！', '只剩一点点了，胜利在望～', '最后一段路，稳稳走完！'];
-const CHEER_NONE = ['任务全清空啦，你真厉害！', '今天的你超棒，好好休息一下吧～'];
-const DONE_TEXTS = ['又完成一项！👏', '干得漂亮！继续保持～', '搞定！离清空更近一步啦', '这简直就是老叟洗完头，干得漂亮啊'];
+// ---------- 秘书人设：名字、称呼、所有台词都来自 persona（renderer/persona.default.json + 角色文件夹的 persona.json） ----------
+let persona = { name: '小秘书', userCall: '你', emoji: {}, lines: {} };
+function fillText(s, vars = {}) {
+  return String(s).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : k === 'name' ? persona.name : k === 'user' ? persona.userCall : m));
+}
+// 随机取一句台词并替换占位符；没有这项台词时返回空串
+function L(key, vars) {
+  const arr = persona.lines[key];
+  return arr && arr.length ? fillText(pick(arr), vars) : '';
+}
 function cheerPhrase() {
   const p = pending();
-  if (!p.length) return pick(CHEER_NONE);
-  if (p.some(isUrgent)) return pick(CHEER_URGENT);
-  if (p.length <= 2) return pick(CHEER_FExW);
-  return pick(CHEER_NORMAL);
+  if (!p.length) return L('cheerNone');
+  if (p.some(isUrgent)) return L('cheerUrgent');
+  if (p.length <= 2) return L('cheerFew');
+  return L('cheerNormal');
 }
 
-const REMINDERS = [
-  { key: 'eye', setting: 'eyeMinutes', icon: '👀', texts: [
-    '盯屏幕有一阵子啦，看看 6 米外的东西 20 秒，放松一下眼睛～', '眨眨眼、转转眼珠，让眼睛休息一会儿吧', '护眼时间：远眺 20 秒，再继续加油！'] },
-  { key: 'water', setting: 'waterMinutes', icon: '💧', texts: [
-    '该喝水啦！来一杯吧～', '补充水分，脑子转得更快 💧', '喝口水再继续，身体会感谢你的'] },
-  { key: 'move', setting: 'moveMinutes', icon: '🚶', texts: [
-    '坐太久啦，站起来走动一下、伸个懒腰吧！', '起来活动活动肩颈和腿～', '离开座位走几步，回来效率更高！'] },
-];
-const nextDue = {};
-function armReminders() {
-  const now = Date.now();
-  for (const r of REMINDERS) {
-    const m = +settings[r.setting] || 0;
-    if (!nextDue[r.key] || nextDue[r.key].m !== m) nextDue[r.key] = { m, at: now + m * 60000 };
-  }
-}
+// 宠物旁的提醒小对话框。排队、优先级、何时弹出都由 care.js 决定，这里只负责显示一条。
+// r: { icon, text, actions?: [{ label, fn, primary? }] }；ms 省略时按设置的停留秒数（0 = 点了才消失）
 function showReminder(r, ms) {
-  // 提醒默认按设置的秒数；0 表示不自动消失，点一下才关
   if (ms === undefined) ms = settings.reminderSeconds > 0 ? settings.reminderSeconds * 1000 : Infinity;
-  reminder = { icon: r.icon, text: r.text, until: Date.now() + ms };
+  reminder = { icon: r.icon, text: r.text, actions: r.actions || [], until: Date.now() + ms };
   renderCheer();
   renderPet();
 }
 function clearReminder() {
+  if (!reminder) return;
   reminder = null;
   renderCheer();
   renderPet();
+  if (typeof careNext === 'function') careNext(); // 队列里还有就接着弹
 }
-cheerEl.addEventListener('click', () => reminder && clearReminder());
+cheerEl.addEventListener('click', (e) => {
+  if (!reminder) return;
+  const b = e.target.closest('button[data-i]');
+  const act = b && reminder.actions[+b.dataset.i];
+  // 没点按钮、只是点掉：重要提醒会在几分钟后再催（死缠烂打）
+  if (!act && typeof careOnIgnore === 'function') careOnIgnore();
+  clearReminder();
+  if (act) act.fn();
+});
 setInterval(() => {
-  const now = Date.now();
-  if (reminder) {
-    if (now > reminder.until) clearReminder();
-    return;
-  }
-  for (const r of REMINDERS) {
-    const d = nextDue[r.key];
-    if (d && d.m > 0 && now >= d.at) {
-      d.at = now + d.m * 60000;
-      showReminder({ icon: r.icon, text: pick(r.texts) });
-      break; // 一次只弹一条，别的顺延到下一轮
-    }
-  }
-}, 5000);
+  if (reminder && Date.now() > reminder.until) clearReminder();
+}, 1000);
 
 function renderCheer() {
   renderHint();
@@ -302,6 +291,15 @@ function renderCheer() {
     cheerEl.replaceChildren();
     if (reminder) cheerEl.append(el('span', 'ico', reminder.icon));
     cheerEl.append(document.createTextNode(text));
+    if (reminder && reminder.actions.length) {
+      const row = el('div', 'acts');
+      reminder.actions.forEach((a, i) => {
+        const b = el('button', a.primary ? 'primary' : null, a.label);
+        b.dataset.i = i;
+        row.append(b);
+      });
+      cheerEl.append(row);
+    }
     cheerEl.dataset.text = text;
   }
   cheerEl.classList.toggle('reminder', !!reminder);
@@ -350,8 +348,7 @@ function placeBeside(elm) {
   const avoid = [];
   if (bubbleVisible()) avoid.push([bubble.getBoundingClientRect(), 1000]);
   if (!radioEl.classList.contains('hidden')) {
-    const rr = radioEl.getBoundingClientRect(); // 含天线
-    avoid.push([{ left: rr.left, right: rr.right, top: rr.top - parseFloat(getComputedStyle(radioEl).fontSize) * 2.8, bottom: rr.bottom }, 500]);
+    avoid.push([radioEl.getBoundingClientRect(), 500]);
   }
   if (!hintEl.classList.contains('hidden')) avoid.push([hintEl.getBoundingClientRect(), 300]);
   const cy = vis.top + (vis.bottom - vis.top) * 0.36 - h / 2; // 偏上一些，给脚边的收音机留位置
@@ -389,21 +386,23 @@ function bubbleCourseRow(c, now) {
   const bar = el('div', 'cbar');
   bar.style.background = courseColor(c.name);
   const body = el('div', 'cbody');
-  const name = el('div', 'cname');
-  name.append(document.createTextNode(c.name + ' '), el('span', 'mode ' + c.mode, MODE_LABEL[c.mode]));
+  // 第一行：时间（和“进行中 / 下一节”标记）；下面才是课程内容
+  const time = el('div', 'ctime', `${c.start}–${c.end}`);
   if (now) {
     const cur = now.getHours() * 60 + now.getMinutes();
     if (cur >= hm2min(c.start) && cur < hm2min(c.end)) {
       row.classList.add('now');
-      name.append(el('span', 'tagnow', '进行中'));
+      time.append(el('span', 'tagnow', '进行中'));
     } else if (cur < hm2min(c.start) && !coursesOnDate(courses, dateToKey(now)).some((x) => cur < hm2min(x.start) && hm2min(x.start) < hm2min(c.start))) {
-      name.append(el('span', 'tagnext', '下一节'));
+      time.append(el('span', 'tagnext', '下一节'));
     }
   }
-  body.append(name);
+  const name = el('div', 'cname');
+  name.append(document.createTextNode(c.name + ' '), el('span', 'mode ' + c.mode, MODE_LABEL[c.mode]));
+  body.append(time, name);
   const info = [c.teacher && `👤 ${c.teacher}`, ...courseWhere(c)].filter(Boolean).join('  ');
   if (info) body.append(el('div', 'cinfo', info));
-  row.append(bar, el('div', 'ctime', `${c.start}–${c.end}`), body);
+  row.append(bar, body);
   return row;
 }
 // 列表视图顶部的一行：今天有几节课、下一节是什么
@@ -414,10 +413,10 @@ function todayCourseLine() {
   const cur = now.getHours() * 60 + now.getMinutes();
   const next = list.find((c) => hm2min(c.start) > cur);
   const doing = list.find((c) => cur >= hm2min(c.start) && cur < hm2min(c.end));
-  let tail = '今天的课都上完啦';
-  if (doing) tail = `正在上 ${doing.name}（${MODE_LABEL[doing.mode]}，到 ${doing.end}）`;
-  else if (next) tail = `下一节 ${next.start} ${next.name}（${MODE_LABEL[next.mode]}）`;
-  return el('div', 'cline', `🎓 今天 ${list.length} 节课 · ${tail}`);
+  let tail = T('今天的课都上完啦');
+  if (doing) tail = T('正在上 {name}（{mode}，到 {end}）', { name: doing.name, mode: MODE_LABEL[doing.mode], end: doing.end });
+  else if (next) tail = T('下一节 {start} {name}（{mode}）', { start: next.start, name: next.name, mode: MODE_LABEL[next.mode] });
+  return el('div', 'cline', T('🎓 今天 {n} 节课 · {tail}', { n: list.length, tail }));
 }
 
 // 一条任务行（任务列表和日历下方的当天待办共用）
@@ -427,9 +426,11 @@ function bubbleTaskRow(t) {
   row.onclick = () => focusTask(t.id);
   row.append(el('div', 'bar'));
   const body = el('div', 'body');
-  body.append(el('div', 't-title', taskTitle(t)));
+  const ttl = el('div', 't-title', taskTitle(t));
+  ttl.dataset.noi18n = ''; // 用户自己写的标题，不翻译
+  body.append(ttl);
   if (taskBody(t)) body.append(el('div', 't-sub', taskBody(t)));
-  if (t.due) body.append(el('div', 'meta' + (isOverdue(t) ? ' over' : ''), (isOverdue(t) ? '已逾期 ' : '截止 ') + fmtDue(t.due)));
+  if (t.due) body.append(el('div', 'meta' + (isOverdue(t) ? ' over' : ''), (isOverdue(t) ? '已逾期 ' : '截止 ') + fmtDue(t.due) + (t.repeat ? ` · 🔁 ${repeatLabel(t.repeat)}` : '')));
   if ((t.links && t.links.length) || (t.imageUrls && t.imageUrls.length)) {
     const chips = el('div', 'chips');
     for (const l of t.links || []) {
@@ -463,14 +464,24 @@ function bubbleTaskRow(t) {
   return row;
 }
 
+// 对话框底部右侧：打开管理窗口
+function footLinks() {
+  const box = el('span', 'links');
+  const open = el('span', 'link', '＋管理');
+  open.onclick = () => window.api.openManager();
+  box.append(open);
+  return box;
+}
 function focusTask(id) {
   focusId = id;
   renderBubble();
   updateLayout();
 }
 function renderBubble() {
+  renderTabs();
+  if (bubbleMode === 'add') return renderQuickAdd();
+  bubbleBody.dataset.mode = bubbleMode;
   bubbleBody.replaceChildren();
-  bcal.classList.toggle('on', bubbleMode === 'cal');
   const ft = focusId && tasks.find((t) => t.id === focusId && !t.done);
   if (focusId && !ft) focusId = null;
   if (ft) {
@@ -494,14 +505,14 @@ function renderBubble() {
   bubbleBody.append(head);
   const cl = todayCourseLine();
   if (cl) bubbleBody.append(cl);
+  const nl = careNextDueLine();
+  if (nl) bubbleBody.append(nl);
 
   for (const t of p) bubbleBody.append(bubbleTaskRow(t));
 
   const foot = el('div', 'foot');
-  foot.append(el('span', null, ''));
-  const open = el('span', 'link', '＋添加 / 管理');
-  open.onclick = () => window.api.openManager();
-  foot.append(open);
+  foot.append(careDndBadge() || el('span'));
+  foot.append(footLinks());
   bubbleBody.append(foot);
 }
 
@@ -579,7 +590,7 @@ function renderBubbleCalendar() {
   const dayCourses = coursesOnDate(courses, calSel);
   if (dayCourses.length) {
     const csec = el('div', 'bcal-sec');
-    csec.append(el('span', null, isToday ? '🎓 今天课程' : `🎓 ${mm} 月 ${dd} 日课程`), el('span', 'cnt', `${dayCourses.length} 节`));
+    csec.append(el('span', null, isToday ? T('🎓 今天课程') : T('🎓 {m} 月 {d} 日课程', { m: mm, d: dd })), el('span', 'cnt', T('{n} 节', { n: dayCourses.length })));
     bubbleBody.append(csec);
     for (const c of dayCourses) bubbleBody.append(bubbleCourseRow(c, isToday ? now : null));
   }
@@ -590,18 +601,259 @@ function renderBubbleCalendar() {
   for (const t of items) bubbleBody.append(bubbleTaskRow(t));
 
   const foot = el('div', 'foot');
-  foot.append(el('span', null, ''));
-  const open = el('span', 'link', '＋添加 / 管理');
-  open.onclick = () => window.api.openManager();
-  foot.append(open);
+  foot.append(careDndBadge() || el('span'));
+  foot.append(footLinks());
   bubbleBody.append(foot);
 }
-bcal.addEventListener('click', () => {
-  bubbleMode = bubbleMode === 'cal' ? 'list' : 'cal';
+// ---------- 对话框上边框的小白点：切换「今天待办 / 日历」（速记时不显示） ----------
+function renderTabs() {
+  btabs.hidden = bubbleMode === 'add' || !!focusId;
+  btabs.querySelectorAll('.bt').forEach((b) => b.classList.toggle('on', b.dataset.m === bubbleMode));
+}
+btabs.addEventListener('mousedown', (e) => e.stopPropagation()); // 不当成拖动对话框
+btabs.addEventListener('click', (e) => {
+  const b = e.target.closest('.bt');
+  if (!b || b.dataset.m === bubbleMode) return;
+  bubbleMode = b.dataset.m;
   focusId = null;
   if (bubbleMode === 'cal') calSel = null; // 每次打开日历都先回到今天
   renderBubble();
   updateLayout();
+});
+// 打开对话框的某一页（悬停选项用）；已经开着同一页就收起
+function openBubbleMode(m) {
+  const same = bubbleVisible() && (m === 'add' ? bubbleMode === 'add' : bubbleMode !== 'add');
+  if (same) return hideBubble();
+  if (m === 'add' || bubbleMode === 'add') bubbleMode = m === 'add' ? 'add' : 'list';
+  focusId = null;
+  pinned = true;
+  showBubble(false);
+  if (m === 'add') setTimeout(() => bubbleBody.querySelector('.qt')?.focus(), 30);
+}
+
+// ---------- 速记：和管理窗口「添加待办」一样的表单 ----------
+const qa = { title: '', text: '', priority: '2', repeat: '', date: '', time: '', links: [], images: [] };
+let qaMsgTimer = 0;
+function renderQuickAdd() {
+  if (bubbleBody.dataset.mode === 'add' && bubbleBody.querySelector('.qa')) return; // 已经建好了：别把正在打的字刷掉
+  bubbleBody.dataset.mode = 'add';
+  bubbleBody.innerHTML = `<div class="qa">
+  <div class="qa-head"><span>✏️ 速记</span><span class="sp"></span><span class="x" title="收起（Esc）">×</span></div>
+  <input class="qt" maxlength="120" placeholder="标题：也可以直接写“明天下午3点交报告!”">
+  <div class="smart" hidden></div>
+  <textarea class="qx" placeholder="内容（可选）"></textarea>
+  <div class="r"><select class="qp"><option value="3">高优先级</option><option value="2">中优先级</option><option value="1">低优先级</option></select>
+    <select class="qr"><option value="">不重复</option><option value="day">🔁 每天</option><option value="weekday">🔁 工作日</option><option value="week">🔁 每周</option><option value="month">🔁 每月</option>
+    <option value="days:2">🔁 每 2 天（从上次完成算）</option><option value="days:3">🔁 每 3 天（从上次完成算）</option><option value="days:7">🔁 每 7 天（从上次完成算）</option><option value="days:14">🔁 每 14 天（从上次完成算）</option><option value="days:30">🔁 每 30 天（从上次完成算）</option></select></div>
+  <div class="r"><input class="qd" type="date" title="截止时间（可选）"><input class="qh" type="time" style="flex:0 0 96px"></div>
+  <div class="r"><button class="fbtn qf">📎 文件</button><button class="fbtn qi">🖼 图片</button><input class="ql" placeholder="粘贴网址 / 路径，回车添加"></div>
+  <div class="chips"></div>
+  <div class="r"><button class="go">添加</button></div>
+  <div class="msg" hidden></div>
+</div>`;
+  const $q = (c) => bubbleBody.querySelector(c);
+  const f = { title: $q('.qt'), text: $q('.qx'), priority: $q('.qp'), repeat: $q('.qr'), date: $q('.qd'), time: $q('.qh') };
+  for (const [k, inp] of Object.entries(f)) {
+    inp.value = qa[k];
+    inp.addEventListener('input', () => {
+      qa[k] = inp.value;
+      if (k === 'title') qaSmart();
+      if (k === 'date' && qa.date && !qa.time) f.time.value = qa.time = '18:00';
+    });
+  }
+  f.title.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && (e.preventDefault(), qaSubmit()));
+  $q('.qa').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.ctrlKey) qaSubmit();
+    if (e.key === 'Escape') hideBubble();
+  });
+  $q('.x').onclick = hideBubble;
+  $q('.go').onclick = qaSubmit;
+  $q('.qf').onclick = async () => {
+    qa.links.push(...(await window.api.pickFiles()));
+    qaChips();
+  };
+  $q('.qi').onclick = async () => {
+    qa.images.push(...(await window.api.pickImages()));
+    qaChips();
+  };
+  $q('.ql').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    const target = e.target.value.trim().replace(/^"(.*)"$/, '$1');
+    if (!target) return;
+    const isUrl = /^https?:\/\//i.test(target);
+    qa.links.push({ type: isUrl ? 'url' : 'file', target, name: (isUrl ? target.replace(/^https?:\/\//i, '') : target.split(/[\\/]/).pop()) || target });
+    e.target.value = '';
+    qaChips();
+  });
+  $q('.smart').onclick = () => {
+    const r = parseQuick(qa.title);
+    qa.title = f.title.value = r.title || qa.title;
+    if (r.due) {
+      qa.date = f.date.value = r.due.slice(0, 10);
+      qa.time = f.time.value = r.due.slice(11, 16);
+    }
+    if (r.priority) qa.priority = f.priority.value = String(r.priority);
+    if (r.repeat) qa.repeat = f.repeat.value = r.repeat;
+    qaSmart();
+  };
+  qaSmart();
+  qaChips();
+}
+// 标题里认出了时间 / 优先级 / 重复：提示一下（添加时自动套用，点一下立刻套用）
+function qaSmart() {
+  const box = bubbleBody.querySelector('.qa .smart');
+  if (!box) return;
+  const r = qa.title.trim() ? parseQuick(qa.title) : null;
+  const show = !!(r && (r.due || r.priority || r.repeat));
+  box.hidden = !show;
+  if (show) box.textContent = T('✨ 识别到：「{t}」 {h}（添加时自动套用，点这里立即套用）', { t: r.title, h: r.hints.join(' · ') });
+}
+function qaChips() {
+  const box = bubbleBody.querySelector('.qa .chips');
+  if (!box) return;
+  box.replaceChildren();
+  const chip = (label, list, i) => {
+    const c = el('span', 'chip', label);
+    const x = el('b', null, '×');
+    x.onclick = () => {
+      list.splice(i, 1);
+      qaChips();
+    };
+    c.append(x);
+    box.append(c);
+  };
+  qa.links.forEach((l, i) => chip('📎 ' + l.name, qa.links, i));
+  qa.images.forEach((im, i) => chip('🖼 ' + im.name, qa.images, i));
+  updateLayout();
+}
+function qaMsg(text, bad) {
+  const m = bubbleBody.querySelector('.qa .msg');
+  if (!m) return;
+  clearTimeout(qaMsgTimer);
+  m.textContent = text;
+  m.className = 'msg' + (bad ? ' bad' : '');
+  m.hidden = false;
+  if (!bad) qaMsgTimer = setTimeout(() => (m.hidden = true), 3000);
+  updateLayout();
+}
+async function qaSubmit() {
+  let title = qa.title.trim();
+  let text = qa.text.trim();
+  if (!title && text) {
+    const lines = text.split('\n');
+    title = lines[0].slice(0, 80);
+    text = lines.slice(1).join('\n').trim();
+  }
+  if (!title) return qaMsg(T('还差一个标题哦：写在第一行，比如“明天下午3点交报告”'), true);
+  let due = qa.date ? `${qa.date}T${qa.time || '18:00'}` : null;
+  let priority = +qa.priority;
+  let repeat = qa.repeat || null;
+  // 标题里写了时间而表单没手动设：自动套用识别结果（和管理窗口一样）
+  const r = parseQuick(title);
+  if (r && (r.due || r.priority || r.repeat)) {
+    title = r.title || title;
+    if (!due && r.due) due = r.due;
+    if (r.priority && priority === 2) priority = r.priority;
+    if (r.repeat && !repeat) repeat = r.repeat;
+  }
+  if (repeat && !due) return qaMsg(T('选了重复，还差一个截止时间：第一次是什么时候？'), true);
+  try {
+    await window.api.addTask({ title, text, priority, due, repeat, links: qa.links, images: qa.images.map((i) => i.name) });
+  } catch (err) {
+    return qaMsg(T('没保存上：{e}', { e: (err && err.message) || err }), true);
+  }
+  Object.assign(qa, { title: '', text: '', priority: '2', repeat: '', date: '', time: '', links: [], images: [] });
+  bubbleBody.dataset.mode = '';
+  renderQuickAdd();
+  qaMsg(T('已添加「{t}」', { t: title }) + (due ? ' · ' + T(nlpDescribe(new Date(due))) : ''));
+  bubbleBody.querySelector('.qt')?.focus();
+}
+
+// ---------- 悬停宠物：两侧冒出「待办 / 速记 / 音乐 / 聊天」 ----------
+let hmOn = false;
+let hmShowTimer = 0;
+let hmHideTimer = 0;
+let musicTimer = 0;
+function hoverMenu(overPet, overMenu) {
+  if (dragging || down || resizing) return hideHmenu();
+  if (overPet || overMenu) {
+    clearTimeout(hmHideTimer);
+    hmHideTimer = 0;
+    if (!hmOn && !hmShowTimer && overPet) hmShowTimer = setTimeout(() => ((hmShowTimer = 0), showHmenu()), 350);
+  } else {
+    clearTimeout(hmShowTimer);
+    hmShowTimer = 0;
+    if (hmOn && !hmHideTimer) hmHideTimer = setTimeout(() => ((hmHideTimer = 0), hideHmenu()), 600);
+  }
+}
+function showHmenu() {
+  hmOn = true;
+  hmState();
+  placeHmenu();
+  hmenu.classList.add('on');
+}
+function hideHmenu() {
+  clearTimeout(hmShowTimer);
+  hmShowTimer = 0;
+  if (!hmOn) return;
+  hmOn = false;
+  hmenu.classList.remove('on');
+}
+function hmState() {
+  const open = bubbleVisible();
+  hmenu.querySelector('[data-k="todo"]').classList.toggle('on', open && bubbleMode !== 'add');
+  hmenu.querySelector('[data-k="add"]').classList.toggle('on', open && bubbleMode === 'add');
+  hmenu.querySelector('[data-k="music"]').classList.toggle('on', musicForced);
+}
+// 两列围在宠物身体两侧（上半身的高度）；一侧放不下就四个都放另一侧
+function placeHmenu() {
+  if (!hmOn) return;
+  const items = [...hmenu.querySelectorAll('.hm')];
+  const vis = visRect();
+  const wa = env ? env.wa : null;
+  const minX = Math.max(2, wa ? wa.x - env.x + 2 : 2);
+  const maxX = Math.min(window.innerWidth - 2, wa ? wa.x + wa.width - env.x - 2 : 1e9);
+  const minY = Math.max(2, wa ? wa.y - env.y + 2 : 2);
+  const maxY = Math.min(window.innerHeight - 2, wa ? wa.y + wa.height - env.y - 2 : 1e9);
+  const ws = items.map((b) => b.offsetWidth);
+  const h = items[0].offsetHeight;
+  const gap = 12;
+  const cy = vis.top + (vis.bottom - vis.top) * 0.42;
+  const wL = Math.max(ws[0], ws[1]);
+  const wR = Math.max(ws[2], ws[3]);
+  const leftOk = vis.left - gap - wL >= minX;
+  const rightOk = vis.right + gap + wR <= maxX;
+  const cols = leftOk && rightOk ? [[0, 1], [2, 3]] : rightOk ? [[], [0, 1, 2, 3]] : [[0, 1, 2, 3], []];
+  cols.forEach((idx, side) => {
+    const n = idx.length;
+    idx.forEach((k, i) => {
+      const off = i - (n - 1) / 2;
+      const tuck = n > 2 ? Math.abs(off) * 10 : 0; // 四个一列时排成弧形
+      let x = side === 0 ? vis.left - gap - ws[k] + tuck : vis.right + gap - tuck;
+      x = Math.min(Math.max(x, minX), maxX - ws[k]);
+      const y = Math.min(Math.max(cy + off * (h + 7) - h / 2, minY), maxY - h);
+      items[k].style.left = Math.round(x) + 'px';
+      items[k].style.top = Math.round(y) + 'px';
+      items[k].style.transformOrigin = side === 0 ? 'right center' : 'left center';
+    });
+  });
+}
+hmenu.addEventListener('click', (e) => {
+  const b = e.target.closest('.hm');
+  if (!b) return;
+  const k = b.dataset.k;
+  if (k === 'todo') openBubbleMode('list');
+  else if (k === 'add') openBubbleMode('add');
+  else if (k === 'chat') window.api.quickOpen();
+  else if (k === 'music') {
+    musicForced = !musicForced;
+    clearTimeout(musicTimer);
+    // 没在放：露 20 秒（方便点播放），之后自己收起
+    if (musicForced && !media.playing) musicTimer = setTimeout(() => ((musicForced = false), showMediaInfo(media), hmState()), 20000);
+    showMediaInfo(media);
+  }
+  hmState();
 });
 function showBubble(auto) {
   clearTimeout(hideTimer);
@@ -625,6 +877,7 @@ function showBubble(auto) {
   updateLayout();
   if (auto) armHide();
   renderPet();
+  hmState();
 }
 function hideBubble() {
   clearTimeout(hideTimer);
@@ -634,6 +887,7 @@ function hideBubble() {
   clearTimeout(cheerTimer);
   renderCheer();
   renderPet();
+  hmState();
 }
 function armHide() {
   clearTimeout(hideTimer);
@@ -644,13 +898,11 @@ bubble.addEventListener('mouseleave', armHide);
 
 
 // ---------- 防挡布局：按屏幕边缘自动换位 ----------
-const grip = document.getElementById('grip');
 let down = null;
 let resizing = false;
 let bubbleResizing = null;
 let bubbleMoving = null;
 let lastInteractive = false;
-const GRIP = 24;
 const MIN_ROOM = 150; // 一侧至少要有这么多空间（压到最矮 120 + 间隙）才能放对话框
 const GAP = 6;
 const fits = (r) => {
@@ -659,31 +911,22 @@ const fits = (r) => {
     env.x + r.left >= wa.x + 2 && env.x + r.right <= wa.x + wa.width - 2 &&
     env.y + r.top >= wa.y + 2 && env.y + r.bottom <= wa.y + wa.height - 2;
 };
-// 角上的按钮（压在角上，用于对话框缩放）
-function cornerRect(base, c) {
-  const left = c.includes('r') ? base.right - GRIP : base.left;
-  const top = c.includes('b') ? base.bottom - GRIP : base.top;
-  return { left, top, right: left + GRIP, bottom: top + GRIP };
-}
-// 宠物外侧的按钮（含 6px 间隙）
-function outsideRect(base, c) {
-  const w = GRIP + GAP;
-  const left = c.includes('r') ? base.right : base.left - w;
-  const top = c.includes('b') ? base.bottom - GRIP : base.top;
-  return { left, top, right: left + w, bottom: top + GRIP };
-}
 
 // 宠物“看得见”的范围：用图片不透明区域（主进程算好的包围盒），不是整个画布，这样对话框能挪进透明留白里
+// 用 offset* 而不是 getBoundingClientRect：宠物身上的动画（摸头、律动、晃晕）有 transform，不能让周围的对话框跟着抖
 function visRect() {
+  const pr = petWrap.getBoundingClientRect();
+  const node = sprite.hidden ? emoji : sprite;
+  const r = { left: pr.left + node.offsetLeft, top: pr.top + node.offsetTop, width: node.offsetWidth, height: node.offsetHeight };
   const box = sprites._boxes && sprites._boxes[sprite.getAttribute('src')];
   if (!sprite.hidden && box) {
-    const r = sprite.getBoundingClientRect();
     return {
       left: r.left + box.l * r.width, right: r.left + box.r * r.width,
       top: r.top + box.t * r.height, bottom: r.top + box.b * r.height,
     };
   }
-  return (sprite.hidden ? emoji : petWrap).getBoundingClientRect();
+  if (!r.width) return pr;
+  return { left: r.left, right: r.left + r.width, top: r.top, bottom: r.top + r.height };
 }
 
 // 对话框的位置 = 默认位置 + 用户偏移。优先级：一定要完整显示在屏幕内 > 不盖住宠物的可见部分
@@ -747,16 +990,7 @@ async function updateLayout() {
 }
 async function doLayout() {
   applyEnv();
-  // 宠物缩放按钮：右下 → 左下 → 右上 → 左上，取第一个完整露出的位置
-  if (!resizing) {
-    const order = ['br', 'bl', 'tr', 'tl'];
-    const pr = petWrap.getBoundingClientRect();
-    placeRadio(); // 先摆收音机，缩放按钮再避开它
-    const rr = radioEl.classList.contains('hidden') ? null : radioEl.getBoundingClientRect();
-    const clear = (r) => !rr || r.right < rr.left - 2 || r.left > rr.right + 2 || r.bottom < rr.top - 2 || r.top > rr.bottom + 2;
-    const c = order.find((k) => fits(outsideRect(pr, k)) && clear(outsideRect(pr, k))) || order.find((k) => fits(outsideRect(pr, k))) || order[0];
-    if (grip.dataset.c !== c) grip.dataset.c = c;
-  }
+  placeHmenu();
   positionCheer();
   placeHint();
   placeRadio();
@@ -799,78 +1033,74 @@ async function doLayout() {
   bubble.classList.toggle('below', pos === 'below');
   positionBubble(savedOff());
   bubble.style.visibility = '';
-
-  // 侧边按钮（移动 / 上下 / 缩放）：优先右侧，被挡住换左侧
-  const nb = bubble.getBoundingClientRect();
-  const w = GRIP + GAP;
-  const h = GRIP * 4 + 12;
-  const top = nb.top + nb.height / 2 - h / 2;
-  const side = fits({ left: nb.right, right: nb.right + w, top, bottom: top + h }) ? 'r' : 'l';
-  if (bside.dataset.s !== side) bside.dataset.s = side;
 }
-setInterval(async () => {
-  // 保险：任何情况下藏起来的画面都不能一直不显示
-  if (!layoutBusy && stage.style.visibility === 'hidden') stage.style.visibility = '';
-  if (resizing || layoutBusy) return; // 缩放过程中锁定按钮位置；换边过程中不许用旧快照覆盖 env
-  const snap = await window.api.getEnv();
-  if (layoutBusy) return; // 等待期间开始了换边：这份快照已过时，丢弃
-  env = snap;
-  updateLayout();
-}, 150);
+// 窗口位置 / 屏幕信息轮询：拖动、缩放、调对话框时 150ms 一次保证跟手；平时 1 秒一次就够（省 CPU）
+const busyLayout = () => dragging || resizing || down || bubbleMoving || bubbleResizing || stage.style.visibility === 'hidden';
+let lastEnvKey = '';
+let envTimer = 0;
+let envPolling = false;
+// 开始拖动 / 缩放时立刻切到快速轮询，不用等满 1 秒
+function kickEnv() {
+  if (envPolling) return;
+  clearTimeout(envTimer);
+  pollEnv();
+}
+async function pollEnv() {
+  envPolling = true;
+  try {
+    // 保险：任何情况下藏起来的画面都不能一直不显示
+    if (!layoutBusy && stage.style.visibility === 'hidden') stage.style.visibility = '';
+    if (resizing || layoutBusy) return; // 缩放过程中锁定按钮位置；换边过程中不许用旧快照覆盖 env
+    const snap = await window.api.getEnv();
+    if (layoutBusy) return; // 等待期间开始了换边：这份快照已过时，丢弃
+    env = snap;
+    // 平时位置没变、也没有对话框 / 提醒要摆放，就不重排（重排要读很多元素尺寸）
+    const k = snap && JSON.stringify(snap);
+    if (k === lastEnvKey && !busyLayout() && !bubbleVisible() && !reminder) return;
+    lastEnvKey = k;
+    updateLayout();
+  } finally {
+    envPolling = false;
+    envTimer = setTimeout(pollEnv, busyLayout() ? 150 : 1000);
+  }
+}
+pollEnv();
 
 // ---------- 交互：拖动 / 缩放 / 点击 / 穿透 ----------
 petWrap.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   down = { sx: e.screenX, sy: e.screenY, moved: false };
+  kickEnv();
 });
-grip.addEventListener('mousedown', (e) => {
+// 对话框：按住边框（内容以外的地方，或标题、分组标题这类不能点的字）拖动；远离宠物那一侧的角上缩放
+const MOVE_HANDLE = '.head, .head > span:not(.link), .bcal-sec, .bcal-sec > span, .foot, .qa-head, .qa-head > span:not(.x)';
+bubble.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
-  e.stopPropagation();
-  e.preventDefault();
-  resizing = true;
-  petWrap.classList.add('resizing');
-  window.api.resizeStart(grip.dataset.c.includes('l') ? -1 : 1);
-});
-bgrip.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  e.stopPropagation();
-  e.preventDefault();
-  clearTimeout(hideTimer);
-  bubbleResizing = {
-    x: e.clientX, y: e.clientY,
-    w: bubble.offsetWidth, h: bubbleBody.offsetHeight + 24,
-    sx: bside.dataset.s === 'r' ? 1 : -1,
-    sy: currentPos === 'above' ? -1 : 1,
-  };
-  bubble.classList.add('resizing');
-});
-bmove.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  e.stopPropagation();
+  const t = e.target;
+  const corner = t.closest('.bcorner');
+  if (corner) {
+    e.stopPropagation();
+    e.preventDefault();
+    clearTimeout(hideTimer);
+    bubbleResizing = {
+      x: e.clientX, y: e.clientY,
+      w: bubble.offsetWidth, h: bubbleBody.offsetHeight + 24,
+      sx: corner.dataset.c.includes('r') ? 1 : -1,
+      sy: currentPos === 'above' ? -1 : 1,
+    };
+    bubble.classList.add('resizing');
+    return;
+  }
+  const onScrollbar = t === bubbleBody && e.offsetX > bubbleBody.clientWidth;
+  if (!(t === bubble || (t === bubbleBody && !onScrollbar) || t.matches(MOVE_HANDLE))) return;
   e.preventDefault();
   clearTimeout(hideTimer);
   bubbleMoving = { x: e.clientX, y: e.clientY, ox: appliedX, oy: appliedY };
   bubble.classList.add('moving');
 });
-bflip.addEventListener('animationend', () => bflip.classList.remove('deny'));
-bflip.addEventListener('click', () => {
-  // 手动切换：不检查内容放不放得下（放不下会自动压矮），只有目标一侧连最小尺寸都没有时才拒绝
-  const target = currentPos === 'above' ? 'below' : 'above';
-  const pr = petWrap.getBoundingClientRect();
-  const wa = env.wa;
-  const room = target === 'above' ? env.y + pr.top - wa.y : wa.y + wa.height - (env.y + pr.bottom);
-  if (room < MIN_ROOM) {
-    bflip.classList.remove('deny');
-    void bflip.offsetWidth;
-    bflip.classList.add('deny');
-    return;
-  }
-  settings.bubblePos = target;
-  window.api.setSettings({ bubblePos: target });
-});
 window.addEventListener('mousemove', (e) => {
   const hov = document.elementFromPoint(e.clientX, e.clientY);
-  wake(!!(hov && hov.closest('#bubble, #petWrap, #radio')) || !!(bubbleMoving || bubbleResizing || dragging || resizing));
+  wake(!!(hov && hov.closest('#bubble, #petWrap, #radio, #hmenu')) || !!(bubbleMoving || bubbleResizing || dragging || resizing));
   if (bubbleMoving) {
     const m = bubbleMoving;
     positionBubble({ x: m.ox + e.clientX - m.x, y: m.oy + e.clientY - m.y });
@@ -890,14 +1120,18 @@ window.addEventListener('mousemove', (e) => {
       down.moved = true;
       dragging = true;
       petWrap.classList.add('dragging');
+      hideHmenu();
       window.api.dragStart(); // 之后由主进程跟随鼠标
       renderPet();
     }
+    if (dragging) careOnDragMove(e);
     return;
   }
+  careOnHover(e, !!(hov && hov.closest('#petWrap')));
+  hoverMenu(!!(hov && hov.closest('#petWrap')), !!(hmOn && hov && hov.closest('#hmenu .hm')));
   // 透明区域鼠标穿透
   const t = document.elementFromPoint(e.clientX, e.clientY);
-  const interactive = !!(t && (t.closest('#bubble') || t.closest('#petWrap') || t.closest('#cheer')));
+  const interactive = !!(t && (t.closest('#bubble') || t.closest('#petWrap') || t.closest('#cheer') || (hmOn && t.closest('#hmenu .hm'))));
   if (interactive !== lastInteractive) {
     lastInteractive = interactive;
     window.api.ignoreMouse(!interactive);
@@ -931,6 +1165,7 @@ window.addEventListener('mouseup', () => {
     petWrap.classList.remove('dragging');
     window.api.loopEnd();
     renderPet();
+    careOnDrop();
   } else if (bubbleVisible()) {
     hideBubble();
   } else {
@@ -956,10 +1191,11 @@ function applyBubbleVars() {
   root.setProperty('--bubble-h-eff', settings.bubbleHeight + 'px');
 }
 function applySettings() {
+  if (i18nSettings(settings) && typeof bubbleVisible === 'function' && bubbleVisible()) setTimeout(renderBubble); // 语言 / 身份变了
   document.documentElement.dataset.theme = settings.bubbleTheme === 'dark' ? 'dark' : 'light';
   document.documentElement.style.setProperty('--pet-h', settings.petHeight + 'px');
   applyBubbleVars();
-  armReminders();
+  careSettingsChanged();
   renderCheer();
 }
 window.api.onTasks((t) => {
@@ -967,6 +1203,7 @@ window.api.onTasks((t) => {
   renderHint();
   if (bubbleVisible()) renderBubble();
   renderPet();
+  careOnData(); // 新任务 / 改了截止时间：立刻重算提醒
 });
 window.api.onSettings((s) => {
   if (bubbleResizing || bubbleMoving) return;
@@ -980,22 +1217,27 @@ window.api.onSprites((s) => {
   sprites = s;
   renderPet(true);
 });
-window.api.onTaskCompleted(() => {
-  if (settings.cheerEnabled !== false) showReminder({ icon: '🎉', text: pick(DONE_TEXTS) }, settings.cheerSeconds > 0 ? settings.cheerSeconds * 1000 : 4000);
-  happyUntil = Date.now() + 3000;
-  renderPet();
-  setTimeout(() => renderPet(), 3100);
+if (window.api.onVoiceState) window.api.onVoiceState((v) => {
+  voiceOn = !!(v && v.on);
+  renderPet(true);
 });
 window.api.onCourses((c) => {
   courses = c;
+  if (bubbleVisible()) renderBubble();
+  careOnData();
+});
+window.api.onPersona((p) => {
+  persona = p;
+  renderPet(true);
   if (bubbleVisible()) renderBubble();
 });
 window.api.onZone((z) => document.documentElement.style.setProperty('--zone', z + 'px'));
 window.api.onToggleBubble(() => (bubbleVisible() ? hideBubble() : ((pinned = true), showBubble(false))));
 
 (async () => {
-  [tasks, settings, sprites, courses] = await Promise.all([window.api.getTasks(), window.api.getSettings(), window.api.getSprites(), window.api.getCourses()]);
+  [tasks, settings, sprites, courses, persona] = await Promise.all([window.api.getTasks(), window.api.getSettings(), window.api.getSprites(), window.api.getCourses(), window.api.getPersona()]);
   applySettings();
   renderPet(true);
   renderHint();
+  careStart();
 })();

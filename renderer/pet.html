@@ -31,37 +31,65 @@
     font: 700 16px/1 var(--b-font); }
   #bubble.below::before { top: auto; bottom: -12px; }
 
-  /* 按钮统一样式：圆形，hover 时出现；贴近宠物/对话框的一侧留 6px 透明区，鼠标移过去时不会丢失 hover */
-  .grip { position: absolute; box-sizing: content-box; width: 24px; height: 24px; border-radius: 50%; color: var(--g-fg);
-    background: var(--g-bg); background-clip: content-box; font-size: 14px; line-height: 24px; text-align: center;
-    opacity: 0; transition: opacity .15s; z-index: 2; cursor: pointer; }
-  .grip[data-c="br"], .grip[data-c="tl"] { cursor: nwse-resize; }
-  .grip[data-c="bl"], .grip[data-c="tr"] { cursor: nesw-resize; }
-  /* 宠物缩放把手：在宠物外侧，不压在角色上 */
-  #grip { width: 24px; border: 0 solid transparent; }
-  #grip[data-c="br"], #grip[data-c="tr"] { left: 100%; border-left-width: 6px; }
-  #grip[data-c="bl"], #grip[data-c="tl"] { right: 100%; border-right-width: 6px; }
-  #grip[data-c="br"], #grip[data-c="bl"] { bottom: 0; }
-  #grip[data-c="tr"], #grip[data-c="tl"] { top: 0; }
-  #petWrap:hover #grip, #petWrap.resizing #grip { opacity: 1; }
-  #bgrip { cursor: nwse-resize; }
-  #bubble:hover .grip, #bubble.resizing #bgrip, #bubble.moving .grip { opacity: 1; }
-  /* 对话框侧边按钮：移动 + 上下切换 + 缩放 */
-  #bside { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; }
-  #bside[data-s="r"] { left: 100%; padding-left: 6px; }
-  #bside[data-s="l"] { right: 100%; padding-right: 6px; }
-  #bside .grip { position: static; }
-  #bmove { cursor: move; }
-  #bcal.on { background: var(--b-accent); color: var(--b-accent-fg); opacity: 1; }
+  /* 对话框：拖边框移动（内容区不算），拖远离宠物那一侧的两个角缩放，上边框的小白点切换页面 */
+  #bubble { cursor: move; }
+  #bubbleBody { cursor: default; }
+  .bcorner { position: absolute; width: 18px; height: 18px; z-index: 3; }
+  .bcorner[data-c="tl"] { left: -5px; top: -5px; cursor: nwse-resize; }
+  .bcorner[data-c="tr"] { right: -5px; top: -5px; cursor: nesw-resize; }
+  .bcorner[data-c="bl"] { left: -5px; bottom: -5px; cursor: nesw-resize; }
+  .bcorner[data-c="br"] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+  #bubble:not(.below) .bcorner[data-c^="b"], #bubble.below .bcorner[data-c^="t"] { display: none; }
+  #btabs { position: absolute; top: -6px; left: 18px; display: flex; gap: 5px; z-index: 4; }
+  #btabs[hidden] { display: none; }
+  #btabs .bt { box-sizing: border-box; height: 11px; min-width: 11px; padding: 0; border-radius: 99px; cursor: pointer; overflow: hidden; white-space: nowrap;
+    background: #fff; border: 1.5px solid var(--b-border); color: var(--b-fg); font: 600 11px/1 var(--b-font); display: flex; align-items: center; }
+  #btabs .bt span { display: none; }
+  #btabs .bt.on { background: var(--b-accent); border-color: var(--b-accent); color: var(--b-accent-fg); }
+  #btabs:hover { top: -10px; }
+  #btabs:hover .bt { height: 19px; padding: 0 9px; }
+  #btabs:hover .bt span { display: inline; }
+  #btabs:hover .bt:not(.on):hover { background: var(--b-tint); }
+
+  /* 悬停宠物时冒出来的选项（待办 / 速记 / 音乐 / 聊天），围在宠物两侧 */
+  #hmenu { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
+  #hmenu .hm { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: .4em; height: 2.15em; padding: 0 .85em 0 .6em; box-sizing: border-box;
+    font: 600 12.5px var(--b-font); color: var(--b-fg); background: var(--b-bg); border: var(--b-bw) solid var(--b-border); border-radius: 99px;
+    box-shadow: var(--b-shadow); cursor: pointer; white-space: nowrap; opacity: 0; transform: scale(.8); transition: opacity .15s, transform .15s; }
+  #hmenu.on .hm { opacity: 1; transform: none; pointer-events: auto; }
+  #hmenu .hm:hover { border-color: var(--b-accent); }
+  #hmenu .hm.on { background: var(--b-accent); border-color: var(--b-accent); color: var(--b-accent-fg); }
+  #hmenu .hm i { font-style: normal; font-size: 1.1em; }
+
+  /* 速记：和管理窗口「添加待办」一样的表单，放在对话框里 */
+  .qa-head { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-bottom: 8px; cursor: move; }
+  .qa-head .sp { flex: 1; }
+  .qa-head .x { cursor: pointer; color: var(--b-sub); padding: 0 4px; font-weight: 400; font-size: 16px; line-height: 1; }
+  .qa input, .qa textarea, .qa select { width: 100%; box-sizing: border-box; font: 13px var(--b-font); color: var(--b-fg); background: var(--b-tint);
+    border: 1px solid var(--b-line); border-radius: 8px; padding: 6px 8px; outline: none; cursor: auto; }
+  .qa input:focus, .qa textarea:focus, .qa select:focus { border-color: var(--b-accent); }
+  .qa textarea { resize: none; height: 3.4em; margin-top: 6px; }
+  .qa .r { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+  .qa .r > * { flex: 1; min-width: 0; }
+  .qa .smart { font-size: 11.5px; color: var(--b-accent); margin-top: 4px; cursor: pointer; }
+  .qa .smart[hidden], .qa .msg[hidden] { display: none; }
+  .qa .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .qa .chips:empty { display: none; }
+  .qa .chip b { margin-left: 4px; cursor: pointer; }
+  .qa .fbtn { flex: none; cursor: pointer; padding: 5px 9px; border: 1px solid var(--b-line); border-radius: 8px; background: none; color: var(--b-fg); font: 12px var(--b-font); }
+  .qa .fbtn:hover { background: var(--b-tint); }
+  .qa .go { flex: 1; cursor: pointer; padding: 7px; border: none; border-radius: 8px; background: var(--b-accent); color: var(--b-accent-fg); font: 700 13px var(--b-font); }
+  .qa .msg { font-size: 12px; margin-top: 6px; color: var(--b-ok); }
+  .qa .msg.bad { color: #e5484d; }
 
   /* 对话框里的迷你日历 */
   .bcal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; font-weight: 700; }
   .bcal-head .ttl { flex: 1; text-align: center; }
-  .bcal-nav { cursor: pointer; padding: 0 8px; border: 1px solid var(--b-line); border-radius: var(--b-radius); user-select: none; }
+  .bcal-nav { cursor: pointer; padding: 0 8px; border: 1px solid var(--b-line); border-radius: 6px; user-select: none; }
   .bcal-nav:hover { background: var(--b-tint); }
   .bcal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
   .bcal-w { text-align: center; font-size: 10px; color: var(--b-sub); padding-bottom: 2px; }
-  .bcal-d { position: relative; text-align: center; font-size: 11px; padding: 3px 0 8px; border-radius: var(--b-radius); cursor: pointer;
+  .bcal-d { position: relative; text-align: center; font-size: 11px; padding: 3px 0 8px; border-radius: 6px; cursor: pointer;
     border: 1px solid transparent; }
   .bcal-d:hover { background: var(--b-tint); }
   .bcal-d.other { opacity: .35; }
@@ -72,15 +100,12 @@
   .bcal-d.today .dot { box-shadow: 0 0 0 1.5px var(--b-accent-fg); }
   .bcal-sec { margin: 8px 0 2px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
   .bcal-sec .cnt { font-weight: 400; color: var(--b-sub); font-size: 11px; }
-  /* 另一侧空间太小、拒绝切换时按钮抖一下并变红 */
-  #bflip.deny { animation: deny .35s; }
-  @keyframes deny { 0%, 100% { background: var(--g-bg); } 25% { transform: translateX(-4px); background: #e5484d; } 75% { transform: translateX(4px); background: #e5484d; } }
 
   /* 打气 / 提醒小对话框：半透明，在宠物左右两侧，自动躲开屏幕边缘和任务对话框 */
   /* 字号 / 尺寸跟着宠物大小走 */
   #cheer { position: fixed; z-index: 4; box-sizing: border-box; font-size: clamp(11px, calc(var(--pet-h, 220px) * 0.057), 24px); max-width: 17em; padding: .65em 1em; border-radius: var(--b-radius);
     border: max(var(--b-bw), 1.5px) solid color-mix(in srgb, var(--b-border) 65%, var(--b-fg)); background: color-mix(in srgb, var(--b-bg) 88%, transparent); color: var(--b-fg);
-    line-height: 1.55; font-family: var(--b-font); box-shadow: var(--b-shadow); pointer-events: none; animation: cheerIn .3s ease-out; }
+    line-height: 1.55; font-family: var(--b-font); box-shadow: var(--b-shadow); pointer-events: none; animation: cheerIn .3s ease-out; user-select: none; }
   #cheer.hidden { display: none; }
   #cheer.reminder { pointer-events: auto; cursor: pointer; background: color-mix(in srgb, var(--b-bg) 90%, transparent); border-color: var(--b-accent); }
   #cheer .ico { font-size: 1.45em; margin-right: .5em; vertical-align: -.15em; }
@@ -91,6 +116,42 @@
   #cheer.at-stack::after { display: none; }
   #cheer.at-top::after { top: auto; bottom: -.6em; left: calc(var(--tail-x, 50%) - .5em); border-left: none; border-top: none; }
   @keyframes cheerIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  /* 提醒上的按钮（看看 / 完成 / 稍后） */
+  #cheer .acts { display: flex; flex-wrap: wrap; gap: .4em; margin-top: .5em; }
+  #cheer .acts button { font: inherit; font-size: .85em; padding: .2em .8em; border-radius: 999px; cursor: pointer; color: var(--b-fg);
+    background: transparent; border: 1px solid color-mix(in srgb, var(--b-border) 70%, transparent); }
+  #cheer .acts button:hover { background: var(--b-tint); }
+  #cheer .acts button.primary { background: var(--b-accent); border-color: var(--b-accent); color: var(--b-accent-fg); }
+
+  /* 宠物小动作（只动图片本身；布局按 offset 算，不会让周围的对话框跟着抖） */
+  #sprite, #emoji { transform-origin: 50% 100%; }
+  #petWrap.pat #sprite, #petWrap.pat #emoji { animation: pat .6s ease-out; }
+  @keyframes pat { 0% { transform: none; } 30% { transform: scale(1.06, .92); } 60% { transform: scale(.97, 1.04); } 100% { transform: none; } }
+  #petWrap.dizzy #sprite, #petWrap.dizzy #emoji { animation: dizzy .6s ease-in-out 4; }
+  @keyframes dizzy { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
+  #petWrap.groove:not(.pat):not(.dizzy):not(.dragging) #sprite, #petWrap.groove:not(.pat):not(.dizzy):not(.dragging) #emoji { animation: groove 1.1s ease-in-out infinite; }
+  @keyframes groove { 0%, 100% { transform: rotate(-2deg) translateY(0); } 50% { transform: rotate(2deg) translateY(-2%); } }
+  /* 冒出来的小爱心 / 星星 */
+  .fx { position: absolute; z-index: 6; pointer-events: none; font-size: clamp(12px, calc(var(--pet-h, 220px) * 0.09), 34px); opacity: 0;
+    animation: fxUp 1.3s ease-out forwards; }
+  @keyframes fxUp { 0% { opacity: 0; transform: translate(0, 0) scale(.6); } 20% { opacity: 1; transform: translate(calc(var(--dx) * .3), -20%) scale(1.1); }
+    100% { opacity: 0; transform: translate(var(--dx), -160%) scale(.9); } }
+  /* 死缠烂打 / 抓到摸鱼：原地跳两下 */
+  #petWrap.nudge #sprite, #petWrap.nudge #emoji { animation: nudge .6s ease-in-out 2; }
+  @keyframes nudge { 0%, 100% { transform: none; } 30% { transform: translateY(-8%) scale(1.03); } 55% { transform: translateY(0) scale(1.05, .95); } 75% { transform: translateY(-3%); } }
+  /* 你打字时（没有 type 立绘）：每次按键轻轻一压 */
+  #petWrap.tapA #sprite, #petWrap.tapA #emoji { animation: tapA .14s ease-out; }
+  #petWrap.tapB #sprite, #petWrap.tapB #emoji { animation: tapB .14s ease-out; }
+  @keyframes tapA { 50% { transform: scale(1.02, .97); } }
+  @keyframes tapB { 50% { transform: scale(1.02, .97); } }
+  /* 视线跟着鼠标：用独立的 rotate 属性，和上面的 transform 动画叠加 */
+  #sprite, #emoji { transition: rotate .5s ease-out; }
+  /* 专注倒计时（监工） */
+  .badge { position: absolute; left: 50%; top: -4px; transform: translate(-50%, -100%); z-index: 6; pointer-events: none; white-space: nowrap;
+    font: 700 clamp(11px, calc(var(--pet-h, 220px) * 0.06), 20px)/1.4 var(--b-font); font-variant-numeric: tabular-nums;
+    padding: .15em .7em; border-radius: 999px; color: var(--b-accent-fg); background: var(--b-accent); box-shadow: var(--b-shadow); }
+  .badge.hidden { display: none; }
+  @media (prefers-reduced-motion: reduce) { #petWrap #sprite, #petWrap #emoji { animation: none !important; } }
 
   /* 常驻提示：和任务对话框在同一位置（宠物上方 / 下方），半透明但文字要看得清，不挡鼠标 */
   #hint { position: relative; z-index: 3; flex: none; box-sizing: border-box; margin: 0 0 14px; padding: 5px 14px; border-radius: 999px;
@@ -99,34 +160,24 @@
   #hint.below { margin: 14px 0 0; }
   #hint.hidden { display: none; }
 
-  /* 小收音机：待机 / 睡觉时挂在宠物旁边，控制系统媒体键 */
-  #radio { position: absolute; top: 0; z-index: 4; font-size: clamp(8px, calc(var(--pet-h, 220px) * 0.045), 30px); width: 11em; cursor: default;
-    transition: opacity .2s; }
+  /* 媒体条：有音乐 / 视频在放时出现在宠物脚下：歌名 + 上一首 / 暂停 / 下一首。平时很淡，鼠标移上来才清楚 */
+  #radio { position: absolute; top: 0; z-index: 4; display: flex; align-items: center; gap: .15em; height: 2.2em; padding: 0 .35em;
+    font-size: clamp(9px, calc(var(--pet-h, 220px) * 0.05), 15px); font-family: var(--b-font); color: var(--b-fg);
+    background: var(--b-bg); border: var(--b-bw) solid var(--b-border); border-radius: 99px; box-shadow: var(--b-shadow);
+    opacity: .28; transition: opacity .25s; cursor: default; }
+  #radio:hover { opacity: 1; }
   #radio.hidden { display: none; }
-  #bubble, #radio { transition: opacity .45s; }
-  body.dim #bubble, body.dim #radio { opacity: .4; }
-  #radio .r-ant { position: absolute; left: 62%; bottom: 100%; width: .14em; height: 2.6em; background: var(--b-border); transform-origin: bottom; transform: rotate(28deg); border-radius: 1em; }
-  #radio .r-body { position: relative; padding: .6em .7em; background: var(--b-bg); border: var(--b-bw) solid var(--b-border); border-radius: .9em;
-    color: var(--b-fg); box-shadow: var(--b-shadow); font-family: var(--b-font); }
-  #radio .r-top { display: flex; align-items: stretch; gap: .35em; margin-bottom: .5em; }
-  #radio .r-dial { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; padding: .25em .5em; border: 1px solid var(--b-border); border-radius: .5em;
-    font-size: .95em; line-height: 1.3; opacity: .95; }
+  #bubble { transition: opacity .45s; }
+  body.dim #bubble { opacity: .4; }
+  #radio .r-dial { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; padding: 0 .4em; font-size: .92em; }
   #radio .r-dial span { display: inline-block; }
-  #radio .r-dial.scroll span { animation: r-marquee 10s linear infinite; padding-right: 2em; }
-  @keyframes r-marquee { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(var(--shift, -50%)); } }
-  #radio .r-top b { flex: none; width: 1.9em; font-size: 1em; padding: .2em 0; }
-  #radio .r-mini { display: none; padding: .35em .5em; border: var(--b-bw) solid var(--b-border); border-radius: .9em; background: var(--b-bg); color: var(--b-fg);
-    box-shadow: var(--b-shadow); font-size: 1.5em; line-height: 1; cursor: pointer; }
-  #radio.collapsed .r-body, #radio.collapsed .r-ant { display: none; }
-  #radio.collapsed .r-mini { display: block; }
-  #radio.collapsed { width: auto; }
-  #radio .r-btns { display: flex; gap: .3em; justify-content: space-between; }
-  #radio .r-btns + .r-btns { margin-top: .3em; }
-  #radio b { flex: 1; display: block; padding: .3em 0; text-align: center; font-weight: 400; font-size: 1.2em; line-height: 1; border-radius: .5em; cursor: pointer; user-select: none;
-    border: 1px solid color-mix(in srgb, var(--b-border) 50%, transparent); }
-  #radio .r-btns.v b { font-size: 1em; }
-  #radio b:hover { background: color-mix(in srgb, var(--b-accent) 25%, transparent); }
-  #radio b:active { transform: scale(.92); }
+  /* 歌名太长：只在鼠标悬停时滚动（透明窗口里的常驻动画会让整窗不停重绘，很费 CPU） */
+  #radio:hover .r-dial.scroll span { animation: r-marquee 9s linear infinite; padding-right: 2em; }
+  @keyframes r-marquee { 0%, 10% { transform: translateX(0); } 90%, 100% { transform: translateX(var(--shift, -50%)); } }
+  #radio b { flex: none; width: 1.7em; height: 1.7em; display: grid; place-items: center; font-weight: 400; font-size: 1em; line-height: 1;
+    border-radius: 50%; cursor: pointer; user-select: none; }
+  #radio b:hover { background: color-mix(in srgb, var(--b-accent) 22%, transparent); }
+  #radio b:active { transform: scale(.9); }
   #petWrap { position: relative; flex: none; height: var(--pet-h, 220px); display: flex; align-items: flex-end; justify-content: center; cursor: grab; }
   #petWrap.dragging { cursor: grabbing; }
   #sprite { height: 100%; width: auto; max-width: calc(var(--pet-h, 220px) * 1.2); object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
@@ -139,32 +190,31 @@
     <div id="hint" class="hidden">还有工作没完成哟~</div>
     <div id="bubble" class="hidden">
       <div id="bubbleBody"></div>
-      <div id="bside" data-s="r">
-        <div id="bmove" class="grip" title="按住拖动对话框（只能在宠物同一侧移动）">✥</div>
-        <div id="bflip" class="grip" title="对话框移到上方 / 下方（空间不够会自动压矮，太小则无法切换）">⇅</div>
-        <div id="bcal" class="grip" title="展示日历 / 今天待办">📅</div>
-        <div id="bgrip" class="grip" title="按住拖动调整对话框大小（远离宠物方向 = 放大）">⤡</div>
-      </div>
+      <div id="btabs"><b class="bt" data-m="list"><span>今天待办</span></b><b class="bt" data-m="cal"><span>日历</span></b></div>
+      <div class="bcorner" data-c="tl"></div><div class="bcorner" data-c="tr"></div><div class="bcorner" data-c="bl"></div><div class="bcorner" data-c="br"></div>
     </div>
   </div>
   <div id="petWrap">
     <img id="sprite" alt="" hidden><div id="emoji"></div>
     <div id="radio" class="hidden">
-      <div class="r-mini" id="rMini" title="展开收音机">📻</div>
-      <div class="r-ant"></div>
-      <div class="r-body">
-        <div class="r-top"><div class="r-dial" id="rTitle" title="正在播放"><span>♪ 没有在播放</span></div><b id="rOff" title="收起收音机">⏻</b></div>
-        <div class="r-btns"><b data-k="prev" title="上一首">⏮</b><b data-k="playpause" id="rPlay" title="播放 / 暂停">⏯</b><b data-k="next" title="下一首">⏭</b></div>
-        <div class="r-btns v"><b data-k="volDown" title="音量 −">🔉</b><b data-k="mute" title="静音">🔇</b><b data-k="volUp" title="音量 +">🔊</b></div>
-      </div>
+      <div class="r-dial" id="rTitle"><span></span></div>
+      <b data-k="prev" title="上一首">⏮</b><b data-k="playpause" id="rPlay" title="播放 / 暂停">⏸</b><b data-k="next" title="下一首">⏭</b>
     </div>
-    <div id="grip" class="grip" data-c="br" title="按住拖动缩放（也可在宠物上滚动滚轮）">⤡</div>
   </div>
   <div id="zoneBottom" class="zone"></div>
 </div>
 <div id="cheer" class="hidden"></div>
+<div id="hmenu">
+  <b class="hm" data-k="todo"><i>📋</i>待办</b><b class="hm" data-k="add"><i>✏️</i>速记</b>
+  <b class="hm" data-k="music"><i>🎵</i>音乐</b><b class="hm" data-k="chat"><i>💬</i>聊天</b>
+</div>
+<script src="i18n.js"></script>
+<script src="i18n-en.js"></script>
 <script src="detail.js"></script>
 <script src="course.js"></script>
+<script src="nlp.js"></script>
 <script src="pet.js"></script>
+<script src="care.js"></script>
+<script src="watch.js"></script>
 </body>
 </html>
