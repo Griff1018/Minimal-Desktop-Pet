@@ -1,6 +1,6 @@
 [package]
 name = "ez-pet"
-version = "1.0.0"
+version = "2.0.0"
 description = "EZ Pet - 桌面宠物 + 待办 / 课程表管理（Tauri 版）"
 edition = "2021"
 
