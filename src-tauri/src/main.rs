@@ -6,6 +6,7 @@
 mod ai;
 mod data;
 mod sys;
+mod voice;
 
 use data::*;
 use serde_json::{json, Map, Value};
@@ -71,9 +72,14 @@ fn open_path(p: &Path) -> String {
 // 所有窗口一样的 WebView2 参数（同一进程里必须一致）。省电模式 = 不用显卡（改了要重启）
 static BROWSER_ARGS: OnceLock<String> = OnceLock::new();
 fn builder(label: &str, page: &str) -> WebviewWindowBuilder<'static, Wry, AppHandle> {
-    WebviewWindowBuilder::new(app(), label, WebviewUrl::App(PathBuf::from(page)))
+    let b = WebviewWindowBuilder::new(app(), label, WebviewUrl::App(PathBuf::from(page)))
         .initialization_script(ADAPTER)
-        .additional_browser_args(BROWSER_ARGS.get().map(|s| s.as_str()).unwrap_or(""))
+        .additional_browser_args(BROWSER_ARGS.get().map(|s| s.as_str()).unwrap_or(""));
+    // 源码运行：WebView2 用单独的数据目录，不和装好的版本共用浏览器进程（否则调试参数无效、localStorage 也混在一起）
+    if cfg!(debug_assertions) {
+        return b.data_directory(std::env::temp_dir().join("ezpet-dev-webview"));
+    }
+    b
 }
 
 // ---------- 宠物窗口几何（同 main.js：窗口 = 宠物 + 一侧的气泡区） ----------
@@ -209,7 +215,7 @@ fn open_manager() {
         return;
     }
     // 关掉 Tauri 的文件拖放接管：否则日历里拖动任务（HTML5 拖放）在 Windows 上不工作
-    let _ = builder("manager", "manager.html").title("EZ Pet").inner_size(1060.0, 780.0).min_inner_size(480.0, 320.0).center().disable_drag_drop_handler().build();
+    let _ = builder("manager", "manager.html").title("EZ Pet").skip_taskbar(true).inner_size(1060.0, 780.0).min_inner_size(480.0, 320.0).center().disable_drag_drop_handler().build();
 }
 fn open_task_window(id: String) {
     let label: String = format!("task-{}", id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>());
@@ -220,41 +226,60 @@ fn open_task_window(id: String) {
     }
     // task.js 从地址的 # 读任务 id
     let hash = format!("if(!location.hash)history.replaceState(null,'','#'+{});", serde_json::to_string(&urlenc(&id)).unwrap());
-    let _ = builder(&label, "task.html").initialization_script(&hash).title("任务详情").inner_size(480.0, 620.0).min_inner_size(340.0, 300.0).build();
+    let _ = builder(&label, "task.html").initialization_script(&hash).title("任务详情").skip_taskbar(true).inner_size(480.0, 620.0).min_inner_size(340.0, 300.0).build();
 }
 fn urlenc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{:02X}", b) }).collect()
 }
 
-// 速记窗口：全局快捷键呼出，一句话记任务；prefill = 剪贴板速记带进来的文字
+// 聊天窗口（原来的速记框）：像社交软件的私信，和宠物打字 / 语音聊天，/task 记任务。
+// 默认出现在宠物旁边；prefill = 剪贴板速记带进来的文字。再按一次快捷键（窗口在前台时）就收起
 static QUICK_PENDING: Mutex<Option<Value>> = Mutex::new(None);
+const CHAT_W: f64 = 400.0;
+const CHAT_H: f64 = 600.0;
+fn chat_pos() -> (f64, f64) {
+    let ph = pet_h();
+    let (cx, top) = {
+        let g = lk(&G);
+        (g.cx, g.top)
+    };
+    let wa = sys::nearest(cx, top + ph / 2.0).work;
+    let half = js_round(ph * 0.45);
+    let mut x = cx - half - CHAT_W - 8.0; // 先放宠物左边，放不下就放右边
+    if x < wa.x {
+        x = cx + half + 8.0;
+    }
+    let x = clamp(x, wa.x + 8.0, wa.x + wa.w - CHAT_W - 8.0);
+    let y = clamp(top + ph - CHAT_H, wa.y + 8.0, wa.y + wa.h - CHAT_H - 8.0);
+    (js_round(x), js_round(y))
+}
 fn open_quick(prefill: Option<String>) {
     let text = prefill.unwrap_or_default();
-    let (cx, cy) = sys::cursor();
-    let wa = sys::nearest(cx, cy).work;
-    let (w, h) = (560.0, 150.0);
-    let x = js_round(wa.x + (wa.w - w) / 2.0);
-    let y = js_round(wa.y + wa.h * 0.22);
     let qw = match win("quick") {
         Some(qw) => {
+            if text.is_empty() && qw.is_visible().unwrap_or(false) && qw.is_focused().unwrap_or(false) {
+                let _ = qw.hide();
+                return;
+            }
+            if !qw.is_visible().unwrap_or(false) {
+                let (x, y) = chat_pos();
+                if let Some(hw) = raw_hwnd(&qw) {
+                    sys::place(hw, x, y, CHAT_W, CHAT_H);
+                }
+            }
             let _ = qw.emit_to("quick", "quick:show", json!({ "text": text }));
             qw
         }
         None => {
             *lk(&QUICK_PENDING) = Some(json!({ "text": text }));
-            let Ok(qw) = builder("quick", "quick.html").title("速记").transparent(true).decorations(false).resizable(false).skip_taskbar(true).always_on_top(true).shadow(false).visible(false).build() else { return };
-            let q2 = qw.clone();
-            qw.on_window_event(move |e| {
-                if let WindowEvent::Focused(false) = e {
-                    let _ = q2.hide();
-                }
-            });
+            let Ok(qw) = builder("quick", "chat.html").title("和秘书聊天").transparent(true).decorations(false).resizable(false).skip_taskbar(true).always_on_top(true).shadow(false).visible(false).build() else { return };
+            let (x, y) = chat_pos();
+            if let Some(hw) = raw_hwnd(&qw) {
+                sys::place(hw, x, y, CHAT_W, CHAT_H);
+            }
             qw
         }
     };
-    if let Some(hw) = raw_hwnd(&qw) {
-        sys::place(hw, x, y, w, h);
-    }
     let _ = qw.show();
     let _ = qw.set_focus();
 }
@@ -359,6 +384,8 @@ fn refresh_tray_menu() {
     }
 }
 static FOCUS: Mutex<(bool, String)> = Mutex::new((false, String::new()));
+// 专注的完整状态（宠物页面报上来的），广播给管理窗口 / 聊天窗口显示
+static FOCUS_FULL: Mutex<Option<Value>> = Mutex::new(None);
 fn pet_menu() {
     let (fa, ft) = lk(&FOCUS).clone();
     let (qk, ck, tk, inter) = {
@@ -917,7 +944,7 @@ mod cmd {
         bc("tasks", t);
     }
     #[tauri::command]
-    pub fn tasks_add(t: Value) {
+    pub fn tasks_add(t: Value) -> Value {
         let due = t.get("due").filter(|v| !v.is_null() && v.as_str() != Some("")).cloned().unwrap_or(Value::Null);
         let rep = if due.is_null() { Value::Null } else { t.get("repeat").and_then(|v| v.as_str()).filter(|r| is_repeat(r)).map(|r| json!(r)).unwrap_or(Value::Null) };
         let pr = t.get("priority").and_then(|v| v.as_i64()).filter(|p| (1..=3).contains(p)).unwrap_or(2);
@@ -930,6 +957,7 @@ mod cmd {
         broadcast_tasks();
         // 宠物回一句“记下啦”（速记窗口记的尤其需要这个反馈）
         to_pet("task-added", json!({ "id": task["id"], "title": task["title"], "due": task["due"], "repeat": task["repeat"], "source": s_of(t.get("source")) }));
+        task
     }
     #[tauri::command]
     pub fn tasks_update(id: String, patch: Value) {
@@ -1279,6 +1307,7 @@ mod cmd {
     }
     #[tauri::command]
     pub fn quick_close() {
+        voice::stop();
         if let Some(w) = win("quick") {
             let _ = w.hide();
         }
@@ -1455,10 +1484,133 @@ mod cmd {
         }
     }
     #[tauri::command]
+    pub async fn ai_chat(messages: Value) -> Value {
+        let (p, m) = {
+            let g = d();
+            (s_of(g.settings.get("aiProvider")), s_of(g.settings.get("aiModel")))
+        };
+        let r = tauri::async_runtime::spawn_blocking(move || ai::chat(&messages, &p, &m)).await;
+        match r {
+            Ok(Ok(text)) => json!({ "text": text }),
+            Ok(Err(e)) => json!({ "error": e }),
+            Err(e) => json!({ "error": e.to_string() }),
+        }
+    }
+    // 语音：识别出的文字 → voice:text {text, final}；开始 / 结束 → voice:state {on, error}（聊天窗口和宠物都收）
+    #[tauri::command]
+    pub async fn voice_start(lang: String) -> Value {
+        let r = tauri::async_runtime::spawn_blocking(move || {
+            voice::start(
+                &lang,
+                |text, fin| bc("voice:text", json!({ "text": text, "final": fin })),
+                |error| bc("voice:state", json!({ "on": false, "error": error })),
+            )
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        match r {
+            Ok(()) => {
+                bc("voice:state", json!({ "on": true }));
+                json!({})
+            }
+            Err(e) => {
+                bc("voice:state", json!({ "on": false, "error": e }));
+                json!({ "error": e })
+            }
+        }
+    }
+    #[tauri::command]
+    pub async fn voice_stop() {
+        let _ = tauri::async_runtime::spawn_blocking(voice::stop).await;
+        bc("voice:state", json!({ "on": false }));
+    }
+    #[tauri::command]
     pub fn focus_state(s: Value) {
         let active = s.get("active").map(|v| v.as_bool().unwrap_or(false)).unwrap_or(false);
         *lk(&FOCUS) = (active, if active { s_of(s.get("title")) } else { String::new() });
+        *lk(&FOCUS_FULL) = Some(s.clone());
+        bc("focus", s);
         sync_watchers();
+    }
+    #[tauri::command]
+    pub fn focus_get() -> Value {
+        lk(&FOCUS_FULL).clone().unwrap_or(json!({ "active": false }))
+    }
+    // 管理窗口 / 聊天窗口 → 宠物：开始专注某件事（task 空 = 让宠物挑最该做的那件；"free" = 自由专注）、结束专注
+    #[tauri::command]
+    pub fn focus_start(task: Option<String>, minutes: f64) {
+        to_pet("pet:action", json!({ "type": "focusStartTask", "taskId": task, "minutes": minutes }));
+    }
+    #[tauri::command]
+    pub fn focus_stop() {
+        pet_action("focusStop");
+    }
+    // 专注记录：data/focus.json，每次专注结束（做完或中途结束）记一条，最多留 3000 条
+    fn focus_file() -> PathBuf {
+        d().paths.data.join("focus.json")
+    }
+    // 专注块（日历里排好的“什么时候专注做哪件事”）：data/blocks.json，[{id, taskId, title, start: 'YYYY-MM-DDTHH:mm', minutes}]
+    fn blocks_file() -> PathBuf {
+        d().paths.data.join("blocks.json")
+    }
+    #[tauri::command]
+    pub fn blocks_get() -> Value {
+        read_json(&blocks_file()).filter(|v| v.is_array()).unwrap_or(json!([]))
+    }
+    fn blocks_save(list: Vec<Value>) {
+        // 只留最近 60 天的，免得越积越多
+        let cutoff = (chrono::Local::now() - chrono::Duration::days(60)).format("%Y-%m-%dT%H:%M").to_string();
+        let list: Vec<Value> = list.into_iter().filter(|b| s_of(b.get("start")) >= cutoff).collect();
+        let v = Value::Array(list);
+        write_json(&blocks_file(), &v);
+        bc("blocks", v);
+    }
+    #[tauri::command]
+    pub fn blocks_add(b: Value) -> Value {
+        let start = s_of(b.get("start"));
+        if chrono::NaiveDateTime::parse_from_str(&start, "%Y-%m-%dT%H:%M").is_err() {
+            return json!({ "error": "时间格式不对" });
+        }
+        let minutes = js_round(js_num(b.get("minutes").unwrap_or(&json!(25)))).max(5.0).min(480.0) as i64;
+        let blk = json!({ "id": new_id(4), "taskId": b.get("taskId").cloned().unwrap_or(Value::Null), "title": trunc(s_of(b.get("title")).trim(), 120), "start": start, "minutes": minutes });
+        let mut list = blocks_get().as_array().cloned().unwrap_or_default();
+        list.push(blk.clone());
+        blocks_save(list);
+        blk
+    }
+    #[tauri::command]
+    pub fn blocks_update(id: String, patch: Value) {
+        let mut list = blocks_get().as_array().cloned().unwrap_or_default();
+        if let Some(b) = list.iter_mut().find(|b| s_of(b.get("id")) == id) {
+            if let Some(st) = patch.get("start").and_then(|v| v.as_str()).filter(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").is_ok()) {
+                b["start"] = json!(st);
+            }
+            if let Some(m) = patch.get("minutes").map(js_num).filter(|m| m.is_finite()) {
+                b["minutes"] = json!(js_round(m).max(5.0).min(480.0) as i64);
+            }
+        }
+        blocks_save(list);
+    }
+    #[tauri::command]
+    pub fn blocks_delete(id: String) {
+        let list: Vec<Value> = blocks_get().as_array().cloned().unwrap_or_default().into_iter().filter(|b| s_of(b.get("id")) != id).collect();
+        blocks_save(list);
+    }
+    #[tauri::command]
+    pub fn focus_log_get() -> Value {
+        read_json(&focus_file()).filter(|v| v.is_array()).unwrap_or(json!([]))
+    }
+    #[tauri::command]
+    pub fn focus_log_add(entry: Value) {
+        let mut list = focus_log_get().as_array().cloned().unwrap_or_default();
+        list.push(entry);
+        if list.len() > 3000 {
+            let n = list.len() - 3000;
+            list.drain(..n);
+        }
+        let v = Value::Array(list);
+        write_json(&focus_file(), &v);
+        bc("focus-log", v);
     }
 
     // ----- 强制休息 -----
@@ -1492,15 +1644,17 @@ mod cmd {
 
 // ============================== 启动 ==============================
 fn main() {
-    tauri::Builder::default()
-        // 已经开着一个：把宠物叫出来 + 打开待办管理
-        .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {
+    let mut b = tauri::Builder::default();
+    // 已经开着一个：把宠物叫出来 + 打开待办管理。只在正式版启用，源码运行时能和装好的版本同时开着测试
+    if !cfg!(debug_assertions) {
+        b = b.plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {
             if !PET_VISIBLE.load(SeqCst) {
                 toggle_pet();
             }
             bg(open_manager);
-        }))
-        .plugin(
+        }));
+    }
+    b.plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|_app, sc, ev| {
                     if ev.state() == ShortcutState::Pressed {
@@ -1522,7 +1676,7 @@ fn main() {
             cmd::behavior_get, cmd::quick_open, cmd::quick_close, cmd::quick_pending, cmd::quick_resize, cmd::hotkeys_status,
             cmd::care_schedule, cmd::notify_native, cmd::persona_get, cmd::persona_edit, cmd::persona_set, cmd::persona_import,
             cmd::pet_open_dir, cmd::profiles_list, cmd::profiles_switch, cmd::profiles_create, cmd::profiles_delete, cmd::profiles_open_dir,
-            cmd::ai_parse, cmd::focus_state, cmd::break_start, cmd::break_info, cmd::break_finish, cmd::break_unlock, cmd::break_test,
+            cmd::ai_parse, cmd::ai_chat, cmd::voice_start, cmd::voice_stop, cmd::focus_state, cmd::focus_get, cmd::focus_start, cmd::focus_stop, cmd::focus_log_get, cmd::focus_log_add, cmd::blocks_get, cmd::blocks_add, cmd::blocks_update, cmd::blocks_delete, cmd::break_start, cmd::break_info, cmd::break_finish, cmd::break_unlock, cmd::break_test,
         ])
         .on_menu_event(|_app, e| on_menu(e.id().as_ref()))
         .setup(|a| {

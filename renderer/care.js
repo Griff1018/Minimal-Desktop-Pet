@@ -253,10 +253,12 @@ function checkCourses(now) {
     markFired(key);
     const where = [MODE_LABEL[c.mode], c.place].filter(Boolean).join(' · ');
     const mins = Math.round(start - cur);
-    const text = mins > 0 ? L('courseSoon', { mins, name: c.name, where }) : L('courseNow', { name: c.name, where });
+    // 上班族模式用 eventSoon / eventNow（开会），没写就退回上课的台词
+    const work = USER_MODE === 'work';
+    const text = mins > 0 ? (work && L('eventSoon', { mins, name: c.name, where })) || L('courseSoon', { mins, name: c.name, where }) : (work && L('eventNow', { name: c.name, where })) || L('courseNow', { name: c.name, where });
     const url = ((c.link || '') + ' ' + (c.place || '')).match(/https?:\/\/\S+/);
     const n = { key, prio: PRIO.now, icon: '🎓', text, ms: Math.max((+settings.reminderSeconds || 12) * 1000, 20000) };
-    n.actions = url ? [{ label: '打开上课链接', fn: () => window.api.openTarget(url[0]), primary: true }, { label: '好的', fn: () => {} }] : [];
+    n.actions = url ? [{ label: T('打开上课链接'), fn: () => window.api.openTarget(url[0]), primary: true }, { label: '好的', fn: () => {} }] : [];
     notify(n);
   }
 }
@@ -326,7 +328,7 @@ function dayBrief() {
   const dueToday = p.filter((t) => t.due && t.due.slice(0, 10) === day && !isOverdue(t));
   const over = p.filter(isOverdue);
   const parts = [];
-  if (cs.length) parts.push(`今天 ${cs.length} 节课${next ? `，下一节 ${next.start} ${next.name}` : '，都上完啦'}`);
+  if (cs.length) parts.push(T('今天 {n} 节课{rest}', { n: cs.length, rest: next ? T('，下一节 {start} {name}', { start: next.start, name: next.name }) : T('，都上完啦') }));
   parts.push(p.length ? `待办 ${p.length} 项` : '没有待办，轻松的一天');
   if (dueToday.length) parts.push(`今天要交 ${dueToday.length} 项（${dueToday.slice(0, 2).map(taskTitle).join('、')}${dueToday.length > 2 ? '…' : ''}）`);
   if (over.length) parts.push(`还有 ${over.length} 项逾期`);
@@ -368,11 +370,14 @@ function addActiveTime(ms) {
   rec.ms += ms;
   careStore.set('active', rec);
 }
-function showSummary() {
+async function showSummary() {
   const rec = careStore.get('active', {});
   const ms = rec.day === todayKey() ? rec.ms : 0;
   const n = doneToday();
-  const text = `今日工作小结：陪${persona.userCall}用了 ${fmtLeft(ms)}电脑，完成了 ${n} 项${n >= 3 ? '，效率超高！' : n ? '，不错哦！' : '，还没开张…不急，先挑最小的一件～'} ${dayBrief()}。`;
+  const log = (await window.api.focusLogGet()) || [];
+  const fm = log.filter((f) => dateToKey(new Date(f.start)) === todayKey()).reduce((x, f) => x + (f.minutes || 0), 0);
+  const focusPart = fm ? `，专注了 ${fmtLeft(fm * MIN)}${fm >= 120 ? '，超厉害！' : ''}` : '';
+  const text = `今日工作小结：陪${persona.userCall}用了 ${fmtLeft(ms)}电脑，完成了 ${n} 项${focusPart}${n >= 3 ? '，效率超高！' : n ? '，不错哦！' : '，还没开张…不急，先挑最小的一件～'} ${dayBrief()}。`;
   notify({ key: 'summary', prio: PRIO.nag, icon: '📋', text, ms: 15000 });
 }
 
@@ -562,7 +567,7 @@ function careOnMedia(info) {
 
 // ---------- 9. 记下 / 完成任务的反馈 ----------
 function onTaskAdded(info) {
-  if (!info) return;
+  if (!info || info.source === 'chat') return; // 聊天窗口里已经回复过了
   const when = info.due ? `（${nlpDescribe(new Date(info.due))}${info.repeat ? ' · 🔁 ' + repeatLabel(info.repeat) : ''}）` : '';
   lastTouch = Date.now();
   if (!say('📝', L('added', { title: info.title, when }), 3500)) notify({ key: 'added', prio: PRIO.care, icon: '📝', text: L('added', { title: info.title, when }), ms: 3500, expires: Date.now() + MIN });

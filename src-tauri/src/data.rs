@@ -7,9 +7,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-pub const STATES: [&str; 9] = ["idle", "talk", "urgent", "happy", "sleep", "drag", "type", "watch", "nudge"];
+pub const STATES: [&str; 10] = ["idle", "talk", "urgent", "happy", "sleep", "drag", "type", "watch", "nudge", "listen"];
 pub const IMAGE_EXT: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
-pub const PERSONA_DEFAULT: &str = include_str!("../../renderer/persona.default.json");
+pub const PERSONA_DEFAULT_EMBED: &str = include_str!("../../renderer/persona.default.json");
+/// 默认台词：正式版用编译时嵌进去的；源码运行每次从文件读，改了台词不用重新编译
+pub fn persona_default() -> String {
+    if cfg!(debug_assertions) {
+        if let Ok(s) = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../renderer/persona.default.json")) {
+            return s;
+        }
+    }
+    PERSONA_DEFAULT_EMBED.to_string()
+}
 
 pub struct Paths {
     pub data: PathBuf,
@@ -176,7 +185,8 @@ pub fn default_settings() -> Map<String, Value> {
       "slackList": "bilibili,哔哩哔哩,小红书,xiaohongshu,rednote,抖音,douyin,微博,weibo,youtube,netflix,爱奇艺,腾讯视频,优酷,steam,淘宝,taobao,知乎",
       "typingReact": true, "watchApps": true, "aiProvider": "off", "aiModel": "", "lowPower": true,
       "bubbleSeconds": 10, "bubbleWidth": 330, "bubbleHeight": 380, "bubblePos": "auto", "bubbleTheme": "light",
-      "bubbleOff": { "above": { "x": 0, "y": 0 }, "below": { "x": 0, "y": 0 } }, "petHeight": 220, "visible": true
+      "bubbleOff": { "above": { "x": 0, "y": 0 }, "below": { "x": 0, "y": 0 } }, "petHeight": 220, "visible": true,
+      "lang": "zh", "userMode": "student"
     });
     v.as_object().unwrap().clone()
 }
@@ -382,6 +392,13 @@ impl Data {
         let bh = js_num(s.get("bubbleHeight").unwrap_or(&json!(380))).max(120.0).min(480.0);
         s.insert("bubbleWidth".into(), json!(bw));
         s.insert("bubbleHeight".into(), json!(bh));
+        // 界面语言（zh / en）和身份（student 学生：课程表、上课；work 上班族：日程、开会）
+        if let Some(v) = patch.get("lang").and_then(|v| v.as_str()).filter(|v| ["zh", "en"].contains(v)) {
+            s.insert("lang".into(), json!(v));
+        }
+        if let Some(v) = patch.get("userMode").and_then(|v| v.as_str()).filter(|v| ["student", "work"].contains(v)) {
+            s.insert("userMode".into(), json!(v));
+        }
         if let Some(v) = patch.get("bubbleTheme").and_then(|v| v.as_str()).filter(|v| ["light", "dark"].contains(v)) {
             s.insert("bubbleTheme".into(), json!(v));
         }
@@ -460,7 +477,7 @@ impl Data {
         }
     }
     pub fn load_persona(&self) -> Value {
-        let base: Value = serde_json::from_str(PERSONA_DEFAULT).unwrap_or(json!({ "lines": {} }));
+        let base: Value = serde_json::from_str(&persona_default()).unwrap_or(json!({ "lines": {} }));
         let mut out = base.as_object().cloned().unwrap_or_default();
         let (mine, err) = match self.read_mine() {
             Ok(m) => (m, String::new()),
@@ -513,7 +530,7 @@ impl Data {
 
 /// 完整的 persona.json：默认模板的全部项（含 _键名 说明）+ 这套秘书改过的项
 pub fn full_persona(mine: &Map<String, Value>) -> Value {
-    let base: Value = serde_json::from_str(PERSONA_DEFAULT).unwrap_or(json!({}));
+    let base: Value = serde_json::from_str(&persona_default()).unwrap_or(json!({}));
     let mut out = base.as_object().cloned().unwrap_or_default();
     for (k, v) in mine {
         out.insert(k.clone(), v.clone());

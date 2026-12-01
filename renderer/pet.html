@@ -135,35 +135,24 @@
   #hint.below { margin: 14px 0 0; }
   #hint.hidden { display: none; }
 
-  /* 小收音机：待机 / 睡觉时挂在宠物旁边，控制系统媒体键 */
-  #radio { position: absolute; top: 0; z-index: 4; font-size: clamp(8px, calc(var(--pet-h, 220px) * 0.045), 30px); width: 11em; cursor: default;
-    transition: opacity .2s; }
+  /* 媒体条：有音乐 / 视频在放时出现在宠物脚下：歌名 + 上一首 / 暂停 / 下一首。平时很淡，鼠标移上来才清楚 */
+  #radio { position: absolute; top: 0; z-index: 4; display: flex; align-items: center; gap: .15em; height: 2.2em; padding: 0 .35em;
+    font-size: clamp(9px, calc(var(--pet-h, 220px) * 0.05), 15px); font-family: var(--b-font); color: var(--b-fg);
+    background: var(--b-bg); border: var(--b-bw) solid var(--b-border); border-radius: 99px; box-shadow: var(--b-shadow);
+    opacity: .28; transition: opacity .25s; cursor: default; }
+  #radio:hover { opacity: 1; }
   #radio.hidden { display: none; }
-  #bubble, #radio { transition: opacity .45s; }
-  body.dim #bubble, body.dim #radio { opacity: .4; }
-  #radio .r-ant { position: absolute; left: 62%; bottom: 100%; width: .14em; height: 2.6em; background: var(--b-border); transform-origin: bottom; transform: rotate(28deg); border-radius: 1em; }
-  #radio .r-body { position: relative; padding: .6em .7em; background: var(--b-bg); border: var(--b-bw) solid var(--b-border); border-radius: .9em;
-    color: var(--b-fg); box-shadow: var(--b-shadow); font-family: var(--b-font); }
-  #radio .r-top { display: flex; align-items: stretch; gap: .35em; margin-bottom: .5em; }
-  #radio .r-dial { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; padding: .25em .5em; border: 1px solid var(--b-border); border-radius: .5em;
-    font-size: .95em; line-height: 1.3; opacity: .95; }
+  #bubble { transition: opacity .45s; }
+  body.dim #bubble { opacity: .4; }
+  #radio .r-dial { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; padding: 0 .4em; font-size: .92em; }
   #radio .r-dial span { display: inline-block; }
-  #radio .r-dial.scroll span { animation: r-marquee 10s linear 3; padding-right: 2em; }
-  #radio:hover .r-dial.scroll span { animation-iteration-count: infinite; }
-  @keyframes r-marquee { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(var(--shift, -50%)); } }
-  #radio .r-top b { flex: none; width: 1.9em; font-size: 1em; padding: .2em 0; }
-  #radio .r-mini { display: none; padding: .35em .5em; border: var(--b-bw) solid var(--b-border); border-radius: .9em; background: var(--b-bg); color: var(--b-fg);
-    box-shadow: var(--b-shadow); font-size: 1.5em; line-height: 1; cursor: pointer; }
-  #radio.collapsed .r-body, #radio.collapsed .r-ant { display: none; }
-  #radio.collapsed .r-mini { display: block; }
-  #radio.collapsed { width: auto; }
-  #radio .r-btns { display: flex; gap: .3em; justify-content: space-between; }
-  #radio .r-btns + .r-btns { margin-top: .3em; }
-  #radio b { flex: 1; display: block; padding: .3em 0; text-align: center; font-weight: 400; font-size: 1.2em; line-height: 1; border-radius: .5em; cursor: pointer; user-select: none;
-    border: 1px solid color-mix(in srgb, var(--b-border) 50%, transparent); }
-  #radio .r-btns.v b { font-size: 1em; }
-  #radio b:hover { background: color-mix(in srgb, var(--b-accent) 25%, transparent); }
-  #radio b:active { transform: scale(.92); }
+  /* 歌名太长：只在鼠标悬停时滚动（透明窗口里的常驻动画会让整窗不停重绘，很费 CPU） */
+  #radio:hover .r-dial.scroll span { animation: r-marquee 9s linear infinite; padding-right: 2em; }
+  @keyframes r-marquee { 0%, 10% { transform: translateX(0); } 90%, 100% { transform: translateX(var(--shift, -50%)); } }
+  #radio b { flex: none; width: 1.7em; height: 1.7em; display: grid; place-items: center; font-weight: 400; font-size: 1em; line-height: 1;
+    border-radius: 50%; cursor: pointer; user-select: none; }
+  #radio b:hover { background: color-mix(in srgb, var(--b-accent) 22%, transparent); }
+  #radio b:active { transform: scale(.9); }
   #petWrap { position: relative; flex: none; height: var(--pet-h, 220px); display: flex; align-items: flex-end; justify-content: center; cursor: grab; }
   #petWrap.dragging { cursor: grabbing; }
   #sprite { height: 100%; width: auto; max-width: calc(var(--pet-h, 220px) * 1.2); object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
@@ -187,19 +176,15 @@
   <div id="petWrap">
     <img id="sprite" alt="" hidden><div id="emoji"></div>
     <div id="radio" class="hidden">
-      <div class="r-mini" id="rMini" title="展开收音机">📻</div>
-      <div class="r-ant"></div>
-      <div class="r-body">
-        <div class="r-top"><div class="r-dial" id="rTitle" title="正在播放"><span>♪ 没有在播放</span></div><b id="rOff" title="收起收音机">⏻</b></div>
-        <div class="r-btns"><b data-k="prev" title="上一首">⏮</b><b data-k="playpause" id="rPlay" title="播放 / 暂停">⏯</b><b data-k="next" title="下一首">⏭</b></div>
-        <div class="r-btns v"><b data-k="volDown" title="音量 −">🔉</b><b data-k="mute" title="静音">🔇</b><b data-k="volUp" title="音量 +">🔊</b></div>
-      </div>
+      <div class="r-dial" id="rTitle"><span></span></div>
+      <b data-k="prev" title="上一首">⏮</b><b data-k="playpause" id="rPlay" title="播放 / 暂停">⏸</b><b data-k="next" title="下一首">⏭</b>
     </div>
     <div id="grip" class="grip" data-c="br" title="按住拖动缩放（也可在宠物上滚动滚轮）">⤡</div>
   </div>
   <div id="zoneBottom" class="zone"></div>
 </div>
 <div id="cheer" class="hidden"></div>
+<script src="i18n.js"></script>
 <script src="detail.js"></script>
 <script src="course.js"></script>
 <script src="nlp.js"></script>

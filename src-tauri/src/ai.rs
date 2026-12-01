@@ -97,3 +97,29 @@ pub fn parse(text: &str, provider: &str, model: &str) -> Result<Value, String> {
     }
     Err("还没有在设置里开启 AI 拆解".into())
 }
+
+/// 聊天：messages = [{role, content}]（system 提示由页面按秘书人设拼好），返回回复文字
+pub fn chat(messages: &Value, provider: &str, model: &str) -> Result<String, String> {
+    if provider != "ollama" {
+        return Err("还没有在设置里开启 AI".into());
+    }
+    let model = if model.is_empty() { OLLAMA_DEFAULT } else { model };
+    let body = json!({ "model": model, "stream": false, "options": { "temperature": 0.7 }, "messages": messages });
+    let res = match ureq::post(OLLAMA_URL).timeout(std::time::Duration::from_secs(90)).send_json(body) {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, r)) => {
+            let b = r.into_string().unwrap_or_default();
+            let hint = if b.to_lowercase().contains("not found") { format!("：没有模型 {model}，先执行 ollama pull {model}") } else { String::new() };
+            return Err(format!("Ollama 返回 {code}{hint}"));
+        }
+        Err(_) => return Err("连不上本机 Ollama（127.0.0.1:11434），先打开 Ollama 吧".into()),
+    };
+    let data: Value = res.into_json().map_err(|e| e.to_string())?;
+    let text = data.get("message").and_then(|m| m.get("content")).and_then(|c| c.as_str()).unwrap_or("").trim().to_string();
+    // 有的模型会输出 <think>…</think>，去掉
+    let text = match (text.find("<think>"), text.find("</think>")) {
+        (Some(a), Some(b)) if b > a => format!("{}{}", &text[..a], &text[b + 8..]).trim().to_string(),
+        _ => text,
+    };
+    Ok(text)
+}

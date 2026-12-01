@@ -392,6 +392,100 @@
   .me-grid .state-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   @container (max-width: 700px) { .me-grid { grid-template-columns: 1fr; } }
   .form-msg[hidden] { display: none; }
+  html[data-mode="work"] .student-only { display: none !important; }
+  /* ---------- 日历：月 / 周切换，周视图时间网格 ---------- */
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; margin-bottom: 12px; }
+  .seg button { height: 30px; border: none; border-radius: 0; box-shadow: none; padding: 0 16px; background: none; color: var(--text-muted); }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--accent-soft); color: var(--accent); }
+  .week-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 16px; align-items: start; position: relative; }
+  .week-wrap[hidden], .cal-layout[hidden] { display: none; }
+  @container (max-width: 640px) { .week-wrap { grid-template-columns: 1fr; } }
+  .wk-legend { display: flex; gap: 10px; font-size: 11.5px; color: var(--text-faint); flex-wrap: wrap; }
+  .wk-legend .lg::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .wk-legend .ev::before { background: var(--surface-3); border-left: 3px solid #4f6ef7; }
+  .wk-legend .blk::before { border: 1.5px dashed var(--accent); }
+  .wk-legend .done::before { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .wk-legend .task::before { background: var(--warn-fg); border-radius: 50%; }
+  .wk-head, .wk-body { display: grid; grid-template-columns: 46px repeat(7, minmax(56px, 1fr)); }
+  .wk-head { border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 6; background: var(--surface); }
+  .wk-dh { text-align: center; padding: 4px 0 6px; color: var(--text-faint); font-size: 11px; display: flex; flex-direction: column; align-items: center; }
+  .wk-dh b { font-size: 18px; color: var(--text); font-weight: 600; line-height: 1.2; }
+  .wk-dh.today span, .wk-dh.today b { color: var(--accent); }
+  .wk-dh.today b { background: var(--accent); color: var(--on-accent); border-radius: 50%; width: 30px; height: 30px; display: grid; place-items: center; }
+  .wk-scroll { height: max(420px, calc(100vh - 240px)); overflow-y: auto; overflow-x: hidden; }
+  .wk-axis { position: relative; }
+  .wk-hl { position: absolute; right: 6px; font: 10px var(--mono); color: var(--text-faint); transform: translateY(-6px); }
+  .wk-col { position: relative; border-left: 1px solid var(--border); cursor: cell;
+    background-image: repeating-linear-gradient(to bottom, var(--border) 0, var(--border) 1px, transparent 1px, transparent 48px); }
+  .wk-col.today { background-color: color-mix(in srgb, var(--accent) 4%, transparent); }
+  .wk-item { position: absolute; box-sizing: border-box; border-radius: 6px; padding: 2px 6px; overflow: hidden; font-size: 11.5px; line-height: 1.3; cursor: pointer; }
+  .wk-item.ev { border-left: 4px solid; }
+  .wk-item.blk { border: 1.5px dashed var(--accent); background: var(--accent-soft); color: var(--accent); cursor: grab; }
+  .wk-item.blk.gone { opacity: .45; }
+  .wk-item.done { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text-muted); cursor: default; }
+  .wk-item:hover { box-shadow: var(--shadow-md); z-index: 3; }
+  .wk-item .w-name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wk-item .w-sub { color: var(--text-muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wk-item.short .w-sub { display: none; }
+  .wk-pill { position: absolute; right: 2px; max-width: calc(100% - 4px); transform: translateY(-50%); z-index: 2; font-size: 10.5px; padding: 1px 7px; border-radius: 99px;
+    background: var(--warn-soft); color: var(--warn-fg); border: 1px solid var(--warn-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; }
+  .wk-pill.p3 { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+  .wk-now { position: absolute; left: -4px; right: 0; height: 2px; background: var(--danger); z-index: 4; pointer-events: none; }
+  .wk-now::before { content: ""; position: absolute; left: 0; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
+  .wk-ghost { position: absolute; left: 2px; right: 2px; border-radius: 6px; border: 1.5px dashed var(--accent); background: var(--accent-soft); color: var(--accent);
+    font: 600 11px var(--mono); padding: 2px 6px; pointer-events: none; z-index: 5; }
+  .wk-anchor { position: absolute; left: 0; width: 100%; height: 1px; }
+  .wk-side { position: sticky; top: 0; }
+  .wk-tasks { display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 360px); overflow-y: auto; }
+  .wk-chip { display: grid; grid-template-columns: 4px 1fr; column-gap: 8px; padding: 7px 10px 7px 8px; border: 1px solid var(--border); border-radius: var(--r-sm);
+    background: var(--surface); cursor: grab; font-size: 12.5px; }
+  .wk-chip:hover { border-color: var(--accent); }
+  .wk-chip .bar { grid-row: span 2; border-radius: 4px; background: var(--p2); }
+  .wk-chip.p3 .bar { background: var(--p3); }
+  .wk-chip.p1 .bar { background: var(--p1); }
+  .wk-chip .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wk-chip small { color: var(--text-faint); font: 10.5px var(--mono); }
+  .wk-pop { position: absolute; z-index: 20; width: 250px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-lg);
+    padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .wk-pop.small { width: 210px; }
+  .wk-pop-h { font-weight: 700; font-size: 13px; }
+  .wk-pop-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
+  .wk-pop-row select { flex: 1; height: 30px; padding: 0 8px; }
+  .wk-pop-acts { display: flex; flex-direction: column; gap: 6px; }
+  .wk-pop-acts button { width: 100%; justify-content: center; }
+  /* ---------- 专注：列表上方的状态条 + 专注弹窗 ---------- */
+  .focus-strip { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px; }
+  .focus-strip .fs-main { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+  .focus-strip .fs-main b { font-size: 14px; }
+  .focus-strip .fs-main small { color: var(--text-faint); font-size: 12px; }
+  .focus-strip.on { border-color: var(--accent); background: var(--accent-soft); }
+  .focus-strip .fs-clock { font: 600 22px var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
+  .fs-week { display: flex; align-items: flex-end; gap: 5px; height: 40px; }
+  .fs-week div { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 10px var(--mono); color: var(--text-faint); }
+  .fs-week i { display: block; width: 14px; border-radius: 4px 4px 2px 2px; background: var(--surface-3); min-height: 3px; }
+  .fs-week .today i { background: var(--accent); }
+  .meta.focused { color: var(--accent); }
+  .focus-box { max-width: 520px; }
+  .fm-task { font-size: 16px; font-weight: 700; margin: 2px 0 12px; }
+  .fm-task small { display: block; font-weight: 400; color: var(--text-faint); font-size: 12px; margin-top: 2px; }
+  .fm-time { display: flex; align-items: baseline; gap: 6px; color: var(--text-muted); }
+  .fm-big { font: 600 34px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+  #fmRange { width: 100%; margin: 8px 0 4px; accent-color: var(--accent); box-shadow: none; padding: 0; border: none; }
+  .fm-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fm-presets button { height: 28px; border-radius: 99px; box-shadow: none; }
+  .fm-presets button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .fm-line { position: relative; height: 46px; margin: 16px 0 22px; border-radius: 10px; background: var(--surface-2); }
+  .fm-line .blk { position: absolute; top: 6px; bottom: 6px; border-radius: 7px; padding: 0 6px; font-size: 11px; line-height: 34px; overflow: hidden;
+    white-space: nowrap; text-overflow: ellipsis; }
+  .fm-line .blk.ev { z-index: 1; background: color-mix(in srgb, var(--surface-3) 88%, transparent); color: var(--text-muted); border: 1px solid var(--border); }
+  .fm-line .blk.me { background: var(--accent); color: var(--on-accent); font-weight: 650; opacity: .92; }
+  .fm-line .blk.clash { box-shadow: 0 0 0 2px var(--danger); }
+  .fm-line .due { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--danger); }
+  .fm-line .due span { position: absolute; top: -16px; left: 4px; font-size: 10.5px; color: var(--danger); white-space: nowrap; }
+  .fm-line .tick { position: absolute; bottom: -18px; font: 10px var(--mono); color: var(--text-faint); transform: translateX(-50%); }
+  .fm-note { font-size: 12.5px; color: var(--text-muted); min-height: 18px; }
+  .fm-note.warn { color: var(--warn-fg); }
   .set-tabs { display: flex; overflow-x: auto; margin-bottom: 14px; border: 1px solid var(--border); border-radius: var(--r-sm);
     background: var(--surface); box-shadow: var(--shadow-sm); }
   .set-tabs::-webkit-scrollbar { height: 0; }
@@ -497,6 +591,7 @@
     <div class="scroller" id="scroller">
       <!-- 列表 + 添加表单 -->
       <section class="view container" id="listView">
+        <div class="panel focus-strip" id="focusStrip"></div>
         <div class="list-layout">
           <div class="panel"><div id="list"></div></div>
           <div class="form-col">
@@ -551,7 +646,27 @@
       <!-- 日历 -->
       <section class="view container" id="calView" hidden>
         <div class="panel">
-          <div class="cal-layout">
+          <div class="seg cal-seg"><button id="calModeMonth" data-i18n="cal.month">月</button><button id="calModeWeek" data-i18n="cal.week">周</button></div>
+          <!-- 周视图：像 Google 日历的时间网格（renderer/week.js） -->
+          <div id="weekWrap" class="week-wrap" hidden>
+            <div class="wk-main">
+              <div class="cal-head">
+                <button id="wkPrev">‹</button>
+                <div class="cal-title" id="wkTitle"></div>
+                <button id="wkNext">›</button>
+                <button id="wkToday" data-i18n="cal.thisWeek">本周</button>
+                <div class="spacer"></div>
+                <div class="wk-legend"><span class="lg ev" data-i18n="wk.legend.ev">课程</span><span class="lg blk" data-i18n="wk.legend.block">计划专注</span><span class="lg done" data-i18n="wk.legend.done">已专注</span><span class="lg task" data-i18n="wk.legend.task">截止</span></div>
+              </div>
+              <div class="wk-scroll" id="wkScroll"><div class="wk-head" id="wkHead"></div><div class="wk-body" id="wkBody"></div></div>
+            </div>
+            <div class="wk-side">
+              <div class="day-title" data-i18n="wk.planTitle">拖到日历里排专注</div>
+              <div class="hint" style="margin:4px 0 10px" data-i18n="wk.planHint"></div>
+              <div id="wkTasks" class="wk-tasks"></div>
+            </div>
+          </div>
+          <div class="cal-layout" id="monthWrap">
             <div class="cal-main">
               <div class="cal-head">
                 <button id="calPrev" title="上个月">‹</button>
@@ -559,7 +674,7 @@
                 <button id="calNext" title="下个月">›</button>
                 <button id="calToday">今天</button>
                 <div class="spacer"></div>
-                <label class="cal-opt"><input type="checkbox" id="calShowCourses" checked> 显示课程</label>
+                <label class="cal-opt"><input type="checkbox" id="calShowCourses" checked> <span data-i18n="ev.showOnCal">显示课程</span></label>
                 <label class="cal-opt"><input type="checkbox" id="calShowDone"> 显示已完成</label>
               </div>
               <div class="cal-week"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
@@ -582,7 +697,7 @@
             <button id="ttImport">📥 导入 .ics</button>
             <span id="ttStatus" class="hint" style="margin:0"></span>
             <div class="spacer"></div>
-            <button id="ttMerge" title="找出同一科目线上 / 线下时间重叠的课程，由你选择是否合并">🔀 合并重叠课程</button>
+            <button id="ttMerge" class="student-only" title="找出同一科目线上 / 线下时间重叠的课程，由你选择是否合并">🔀 合并重叠课程</button>
             <button id="ttClear" class="danger" hidden>清空课程表</button>
           </div>
 
@@ -610,7 +725,7 @@
                 <div class="tt-field"><span class="lbl">课程名称（必填）</span><textarea id="cName" rows="3" placeholder="例如：数据库原理" maxlength="100"></textarea></div>
                 <div class="row">
                   <div class="tt-field"><span class="lbl">老师（可选）</span><input id="cTeacher" placeholder="例如：王老师" maxlength="60"></div>
-                  <div class="tt-field" style="flex:0 0 140px"><span class="lbl">学分 / Credit hour</span><input id="cCredit" type="number" min="0" max="30" step="0.5" placeholder="例如：3"></div>
+                  <div class="tt-field student-only" style="flex:0 0 140px"><span class="lbl">学分 / Credit hour</span><input id="cCredit" type="number" min="0" max="30" step="0.5" placeholder="例如：3"></div>
                 </div>
                 <div class="tt-field">
                   <span class="lbl">上课星期（可多选，每个星期会各建一条）</span>
@@ -724,6 +839,19 @@
   </main>
 </div>
 
+<div class="modal" id="focusModal" hidden>
+  <div class="modal-box focus-box">
+    <div class="modal-head"><b>🧐 现在专注执行</b><button id="fmClose" class="x" style="font-size:20px">×</button></div>
+    <div class="fm-task" id="fmTask"></div>
+    <div class="fm-time"><span class="fm-big" id="fmMins">25</span>分钟<span class="sp"></span>到 <b id="fmEnd"></b> 结束</div>
+    <input type="range" id="fmRange" min="5" max="180" step="5">
+    <div class="fm-presets" id="fmPresets"></div>
+    <div class="fm-line" id="fmLine"></div>
+    <div class="fm-note" id="fmNote"></div>
+    <div class="modal-foot"><button id="fmCancel">取消</button><button id="fmGo" class="primary">▶ 开始专注</button></div>
+  </div>
+</div>
+
 <div class="modal" id="importModal" hidden>
   <div class="modal-box">
     <div class="modal-head"><b id="imTitle">导入预览</b><button id="imClose" class="x" style="font-size:20px">×</button></div>
@@ -739,11 +867,13 @@
     <div class="modal-foot"><button id="imCancel">取消</button><button id="imGo" class="primary">导入所选</button></div>
   </div>
 </div>
+<script src="i18n.js"></script>
 <script src="detail.js"></script>
 <script src="course.js"></script>
 <script src="nlp.js"></script>
 <script src="ics.js"></script>
 <script src="manager.js"></script>
 <script src="timetable.js"></script>
+<script src="week.js"></script>
 </body>
 </html>

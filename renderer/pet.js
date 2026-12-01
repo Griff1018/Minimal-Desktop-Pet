@@ -61,8 +61,10 @@ function baseState() {
   if (!p.length) return 'sleep';
   return p.some(isUrgent) ? 'urgent' : 'idle';
 }
+let voiceOn = false; // 聊天窗口在语音输入：宠物换成录音立绘（listen，没有就用 talk）
 function currentState() {
   if (dragging) return 'drag';
+  if (voiceOn) return 'listen';
   if (Date.now() < happyUntil) return 'happy';
   if (typeof careIsNudging === 'function' && careIsNudging()) return 'nudge'; // 死缠烂打 / 抓到摸鱼
   if (bubbleVisible() || reminder) return 'talk';
@@ -74,7 +76,8 @@ function currentState() {
 function resolveState(s) {
   // 沿回退链找到第一个有素材的状态：talk / watch → 当前基础状态，nudge → urgent，最后都回到 idle
   const chain = [s];
-  if (s === 'talk' || s === 'watch') chain.push(baseState());
+  if (s === 'listen') chain.push('talk');
+  if (s === 'talk' || s === 'watch' || s === 'listen') chain.push(baseState());
   if (s === 'nudge') chain.push('urgent');
   chain.push('idle');
   return chain.find((x) => sprites[x] && sprites[x].length) || null;
@@ -96,7 +99,7 @@ function wake(hovering) {
 }
 document.addEventListener('mouseleave', () => wake(false));
 
-// ---------- 小收音机（一直显示，控制系统媒体键） ----------
+// ---------- 媒体条：有音乐 / 视频在放时出现在宠物脚下（歌名 + 上一首 / 暂停 / 下一首） ----------
 const radioEl = document.getElementById('radio');
 radioEl.addEventListener('mousedown', (e) => e.stopPropagation()); // 不触发宠物拖动
 radioEl.addEventListener('click', (e) => {
@@ -105,76 +108,66 @@ radioEl.addEventListener('click', (e) => {
 });
 radioEl.addEventListener('wheel', (e) => e.stopPropagation()); // 滚轮不缩放宠物
 for (const ev of ['dblclick', 'contextmenu']) radioEl.addEventListener(ev, (e) => e.stopPropagation());
-let radioOpen = true;
-try {
-  radioOpen = localStorage.getItem('radioOpen') !== '0';
-} catch {}
 const rTitle = document.getElementById('rTitle');
 const rPlay = document.getElementById('rPlay');
-function setRadioOpen(open) {
-  radioOpen = open;
-  try {
-    localStorage.setItem('radioOpen', open ? '1' : '0');
-  } catch {}
-  placeRadio();
-  updateLayout(); // 收音机占的位置变了，宠物缩放按钮要重新避让
-}
-document.getElementById('rOff').addEventListener('click', () => setRadioOpen(false));
-document.getElementById('rMini').addEventListener('click', () => setRadioOpen(true));
-// 歌名：太长就滚动。性能：透明窗口里任何持续动画都会让整窗不停重绘（实测空闲时占掉一个核的 20%），
-// 所以只在换歌后滚 3 遍、或鼠标悬停在收音机上时滚动；没在播放就不滚
+const MEDIA_LINGER = 3 * 60000; // 暂停后再留 3 分钟（方便点继续），然后收起
+let media = { title: '', playing: false };
+let lastPlaying = 0;
+let lingerTimer = 0;
+const mediaShown = () => settings.radioEnabled !== false && !!media.title && (media.playing || Date.now() - lastPlaying < MEDIA_LINGER);
 function showMediaInfo(info) {
-  const text = info && info.title ? `♪ ${info.title}${info.artist ? ' - ' + info.artist : ''}` : '♪ 无媒体播放';
+  media = { title: (info && info.title) || '', artist: (info && info.artist) || '', playing: !!(info && info.playing) };
+  if (media.playing) lastPlaying = Date.now();
+  clearTimeout(lingerTimer);
+  if (!media.playing && media.title) lingerTimer = setTimeout(() => (placeRadio(), updateLayout()), MEDIA_LINGER + 500);
+  const text = media.title ? `♪ ${media.title}${media.artist ? ' - ' + media.artist : ''}` : '';
   const span = rTitle.firstElementChild;
-  const playing = !!(info && info.playing);
-  if (span.dataset.t !== text || rTitle.dataset.playing !== String(playing)) {
+  if (span.dataset.t !== text) {
     span.dataset.t = text;
-    rTitle.dataset.playing = String(playing);
     span.textContent = text;
     rTitle.title = text;
     rTitle.classList.remove('scroll');
     requestAnimationFrame(() => {
-      if (playing && span.scrollWidth > rTitle.clientWidth) {
-        span.textContent = text + '　' + text; // 复制一份，滚动时首尾衔接
-        rTitle.style.setProperty('--shift', '-50%');
+      if (span.scrollWidth > rTitle.clientWidth) {
+        span.textContent = text + '　' + text; // 复制一份，滚动时首尾衔接（只在悬停时滚）
         rTitle.classList.add('scroll');
       }
     });
   }
-  rPlay.textContent = playing ? '⏸' : '▶';
+  rPlay.textContent = media.playing ? '⏸' : '▶';
+  const was = !radioEl.classList.contains('hidden');
+  placeRadio();
+  if (was !== mediaShown()) updateLayout(); // 出现 / 收起：缩放按钮、对话框重新避让
   if (typeof careOnMedia === 'function') careOnMedia(info);
 }
 window.api.onMediaInfo(showMediaInfo);
 let radioWatching = false;
 function placeRadio() {
-  const show = settings.radioEnabled !== false;
-  radioEl.classList.toggle('hidden', !show);
-  radioEl.classList.toggle('collapsed', !radioOpen);
-  const want = show && radioOpen;
+  // 一直留意有没有在放（开了这个设置才查）；只有在放时才显示
+  const want = settings.radioEnabled !== false;
   if (want !== radioWatching) {
     radioWatching = want;
     window.api.mediaWatch(want);
   }
+  const show = mediaShown();
+  radioEl.classList.toggle('hidden', !show);
   if (!show) return;
   const pr = petWrap.getBoundingClientRect();
   const vis = visRect();
-  const w = radioEl.offsetWidth;
+  // 宽度跟着宠物：大约是看得见的身体宽度，限制在 9–16 个字宽
+  const fs = parseFloat(getComputedStyle(radioEl).fontSize);
+  const w = Math.min(Math.max(vis.right - vis.left, 9 * fs), 16 * fs);
+  radioEl.style.width = Math.round(w) + 'px';
   const h = radioEl.offsetHeight;
-  // 默认放在宠物左侧；那边放不下（屏幕边缘）就换到右侧。缩放把手之后会避开收音机（见 doLayout）
-  const leftPos = vis.left - pr.left - w - 8;
-  const rightPos = vis.right - pr.left + 8;
-  // 横向可用范围（相对宠物框）：不出窗口、不出屏幕
   const wa = env ? env.wa : null;
+  // 横向：对准身体中间；不出窗口、不出屏幕
   const xMin = Math.max(-pr.left + 2, wa ? wa.x + 2 - env.x - pr.left : -1e9);
   const xMax = Math.min(window.innerWidth - pr.left - w - 2, wa ? wa.x + wa.width - 2 - env.x - pr.left - w : 1e9);
-  const fitsAt = (x) => x >= xMin && x <= xMax;
-  let x = [leftPos, rightPos].find(fitsAt);
-  if (x === undefined) x = Math.min(Math.max(leftPos, xMin), Math.max(xMin, xMax)); // 两边都放不下：贴着屏幕边缘，尽量不出屏
-  // 纵向：贴着宠物脚边，但不能出屏幕（任务栏）或窗口
-  let y = pr.height - h - pr.height * 0.04;
+  const x = Math.min(Math.max((vis.left + vis.right) / 2 - pr.left - w / 2, xMin), Math.max(xMin, xMax));
+  // 纵向：脚下；下面放不下（窗口 / 屏幕底）就盖在脚上
   const yMin = Math.max(-pr.top + 2, wa ? wa.y + 2 - env.y - pr.top : -1e9);
   const yMax = Math.min(window.innerHeight - pr.top - h - 2, wa ? wa.y + wa.height - 2 - env.y - pr.top - h : 1e9);
-  y = Math.min(Math.max(y, yMin), Math.max(yMin, yMax));
+  const y = Math.min(Math.max(vis.bottom - pr.top + 4, yMin), Math.max(yMin, yMax));
   radioEl.style.left = Math.round(x) + 'px';
   radioEl.style.top = Math.round(y) + 'px';
 }
@@ -357,8 +350,7 @@ function placeBeside(elm) {
   const avoid = [];
   if (bubbleVisible()) avoid.push([bubble.getBoundingClientRect(), 1000]);
   if (!radioEl.classList.contains('hidden')) {
-    const rr = radioEl.getBoundingClientRect(); // 含天线
-    avoid.push([{ left: rr.left, right: rr.right, top: rr.top - parseFloat(getComputedStyle(radioEl).fontSize) * 2.8, bottom: rr.bottom }, 500]);
+    avoid.push([radioEl.getBoundingClientRect(), 500]);
   }
   if (!hintEl.classList.contains('hidden')) avoid.push([hintEl.getBoundingClientRect(), 300]);
   const cy = vis.top + (vis.bottom - vis.top) * 0.36 - h / 2; // 偏上一些，给脚边的收音机留位置
@@ -423,10 +415,10 @@ function todayCourseLine() {
   const cur = now.getHours() * 60 + now.getMinutes();
   const next = list.find((c) => hm2min(c.start) > cur);
   const doing = list.find((c) => cur >= hm2min(c.start) && cur < hm2min(c.end));
-  let tail = '今天的课都上完啦';
-  if (doing) tail = `正在上 ${doing.name}（${MODE_LABEL[doing.mode]}，到 ${doing.end}）`;
-  else if (next) tail = `下一节 ${next.start} ${next.name}（${MODE_LABEL[next.mode]}）`;
-  return el('div', 'cline', `🎓 今天 ${list.length} 节课 · ${tail}`);
+  let tail = T('今天的课都上完啦');
+  if (doing) tail = T('正在上 {name}（{mode}，到 {end}）', { name: doing.name, mode: MODE_LABEL[doing.mode], end: doing.end });
+  else if (next) tail = T('下一节 {start} {name}（{mode}）', { start: next.start, name: next.name, mode: MODE_LABEL[next.mode] });
+  return el('div', 'cline', T('🎓 今天 {n} 节课 · {tail}', { n: list.length, tail }));
 }
 
 // 一条任务行（任务列表和日历下方的当天待办共用）
@@ -599,7 +591,7 @@ function renderBubbleCalendar() {
   const dayCourses = coursesOnDate(courses, calSel);
   if (dayCourses.length) {
     const csec = el('div', 'bcal-sec');
-    csec.append(el('span', null, isToday ? '🎓 今天课程' : `🎓 ${mm} 月 ${dd} 日课程`), el('span', 'cnt', `${dayCourses.length} 节`));
+    csec.append(el('span', null, isToday ? T('🎓 今天课程') : T('🎓 {m} 月 {d} 日课程', { m: mm, d: dd })), el('span', 'cnt', T('{n} 节', { n: dayCourses.length })));
     bubbleBody.append(csec);
     for (const c of dayCourses) bubbleBody.append(bubbleCourseRow(c, isToday ? now : null));
   }
@@ -1005,6 +997,7 @@ function applyBubbleVars() {
   root.setProperty('--bubble-h-eff', settings.bubbleHeight + 'px');
 }
 function applySettings() {
+  if (i18nSettings(settings) && typeof bubbleVisible === 'function' && bubbleVisible()) setTimeout(renderBubble); // 语言 / 身份变了
   document.documentElement.dataset.theme = settings.bubbleTheme === 'dark' ? 'dark' : 'light';
   document.documentElement.style.setProperty('--pet-h', settings.petHeight + 'px');
   applyBubbleVars();
@@ -1028,6 +1021,10 @@ window.api.onSettings((s) => {
 });
 window.api.onSprites((s) => {
   sprites = s;
+  renderPet(true);
+});
+if (window.api.onVoiceState) window.api.onVoiceState((v) => {
+  voiceOn = !!(v && v.on);
   renderPet(true);
 });
 window.api.onCourses((c) => {

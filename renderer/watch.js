@@ -35,13 +35,24 @@ function focusOffer(skip) {
   if (reminder && showing && showing.prio < PRIO.soon) clearReminder();
   notify(n);
 }
+// 报给主程序：管理窗口 / 聊天窗口据此显示“正在专注”
+const focusReport = () =>
+  window.api.focusState(focusActive() ? { active: true, until: focus.until, start: focus.start, minutes: focus.minutes, title: focus.title, taskId: focus.taskId } : { active: false });
+// 记一条专注记录（data/focus.json）：做完或中途结束都记，不到 1 分钟的不算
+function logFocus(f, finished) {
+  const end = Math.min(Date.now(), f.until);
+  const mins = Math.round((end - f.start) / MIN);
+  if (mins < 1) return;
+  window.api.focusLogAdd({ taskId: f.taskId, title: f.title, start: f.start, end, minutes: mins, planned: f.minutes, caught: f.caught || 0, finished: !!finished });
+}
 function startFocus(t, minutes) {
+  if (focus) stopFocus(false); // 换一件事专注：上一轮先记下来
   const now = Date.now();
   // dnd：这次专注设下的免打扰截止时间，结束时只撤销自己设的那个（用户中途另设了免打扰就不动）
   focus = { taskId: t ? t.id : null, title: t ? taskTitle(t) : '自由专注', start: now, until: now + minutes * MIN, minutes, caught: 0, dnd: now + minutes * MIN };
   careStore.set('focus', focus);
   window.api.setSettings({ dndUntil: focus.dnd }); // 专注期间免打扰：只放行到点 / 上课这类最紧急的
-  window.api.focusState({ active: true, until: focus.until, title: focus.title });
+  focusReport();
   slack = { since: 0, last: 0 };
   playAnim('pat', 600);
   burst('🔥', 3);
@@ -55,8 +66,9 @@ function stopFocus(finished) {
   const f = focus;
   focus = null;
   careStore.set('focus', null);
+  logFocus(f, finished);
   if (!settings.dndUntil || settings.dndUntil === f.dnd) window.api.setSettings({ dndUntil: 0 });
-  window.api.focusState({ active: false });
+  focusReport();
   renderBadge();
   renderPet();
   if (!finished) return;
@@ -94,15 +106,58 @@ setInterval(() => {
   renderBadge();
   checkSlack(Date.now());
 }, 1000);
+// ---------- 专注块：日历里排好的“几点专注做哪件事”，到点叫你开工 ----------
+let planBlocks = [];
+const blockAt = (b) => new Date(b.start).getTime();
+function checkBlocks(now) {
+  for (const b of planBlocks) {
+    const at = blockAt(b);
+    const end = at + b.minutes * MIN;
+    // 开始后 10 分钟内还没开工才叫；正在专注这件事就不打扰
+    if (now < at || now > Math.min(at + 10 * MIN, end)) continue;
+    const key = `blk|${b.id}|${b.start}`;
+    if (wasFired(key) || (focusActive() && b.taskId && focus.taskId === b.taskId)) continue;
+    markFired(key);
+    const t = b.taskId ? tasks.find((x) => x.id === b.taskId && !x.done) : null;
+    if (b.taskId && !t) continue; // 那件事已经做完 / 删掉了
+    const title = t ? taskTitle(t) : b.title || '自由专注';
+    const n = { key, prio: PRIO.soon, icon: '🧐', ms: Infinity, persistent: true, expires: end, text: L('blockStart', { title, m: b.minutes }) };
+    const left = () => Math.max(5, Math.round((end - Date.now()) / MIN));
+    n.actions = [
+      { label: '开工 ✓', fn: () => startFocus(t, left()), primary: true },
+      { label: '晚 10 分钟', fn: () => notify({ ...n, at: Date.now() + 10 * MIN }) },
+      { label: '跳过', fn: () => {} },
+    ];
+    notify(n);
+  }
+}
+window.api.blocksGet().then((b) => {
+  planBlocks = b || [];
+  careOnData();
+});
+window.api.onBlocks((b) => {
+  planBlocks = b || [];
+  careOnData();
+});
+
 function watchTick(now) {
   if (focus && !focusActive()) stopFocus(true);
+  checkBlocks(now);
   // 犯困：键鼠一段时间没动就冒 💤
   if (careIsAway() && !beh.away && interactOn() && now - lastZ > 9000) {
     lastZ = now;
     burst('💤', 1);
   }
 }
-const watchNextWake = () => (focusActive() ? focus.until : Infinity);
+// 下一次要醒：专注结束、下一个专注块开始
+function watchNextWake(now) {
+  let t = focusActive() ? focus.until : Infinity;
+  for (const b of planBlocks) {
+    const at = blockAt(b);
+    if (at > now && at < t) t = at;
+  }
+  return t;
+}
 let lastZ = 0;
 
 // ---------- 前台窗口：专注时抓摸鱼；平时偶尔对你在用的软件说一句 ----------
@@ -200,13 +255,16 @@ function watchStart() {
   });
   window.api.onPetAction((a) => {
     if (a.type === 'focusStart') focusOffer();
-    else if (a.type === 'focusStop') {
+    else if (a.type === 'focusStartTask') {
+      // 从管理窗口 / 聊天窗口开始：指定了任务就做那件，'free' = 自由专注，没指定就挑最该做的
+      const m = Math.min(Math.max(Math.round(+a.minutes || +settings.focusMinutes || 25), 1), 240);
+      const t = a.taskId === 'free' ? null : a.taskId ? tasks.find((x) => x.id === a.taskId && !x.done) : focusCandidates()[0];
+      startFocus(t || null, m);
+    } else if (a.type === 'focusStop') {
       stopFocus(false);
       say('🫡', '好的，这轮先到这里～', 2500);
     }
   });
-  if (focusActive()) {
-    window.api.focusState({ active: true, until: focus.until, title: focus.title });
-    renderBadge();
-  }
+  focusReport();
+  if (focusActive()) renderBadge();
 }

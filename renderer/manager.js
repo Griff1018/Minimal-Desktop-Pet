@@ -335,6 +335,8 @@ function taskRow(t) {
     const rep = t.repeat ? ` · 🔁 ${repeatLabel(t.repeat)}${t.doneCount ? `（已打卡 ${t.doneCount} 次）` : ''}` : '';
     body.append(el('div', 'meta' + (isOverdue(t) ? ' over' : ''), (isOverdue(t) ? '已逾期 · ' : '截止 ') + fmtDue(t.due) + rep));
   }
+  const fm = focusByTask()[t.id];
+  if (fm) body.append(el('div', 'meta focused', '⏱ 已专注 ' + fmtMins(fm)));
   if (t.links?.length || t.imageUrls?.length) {
     const chips = el('div', 'chips');
     for (const l of t.links || []) {
@@ -369,6 +371,7 @@ function taskRow(t) {
   if (t.done) {
     mk('恢复', () => window.api.updateTask(t.id, { done: false }));
   } else {
+    mk('▶ 专注', () => openFocus(t), 'focus-btn');
     mk('完成', () => window.api.completeTask(t.id));
     mk('编辑', () => startEdit(t));
   }
@@ -390,6 +393,177 @@ function renderList() {
   }
   for (const t of items) list.append(taskRow(t));
 }
+
+// ---------- 专注：任务上一键开始、按日程建议时长、列表上方的状态条和统计 ----------
+let focusNow = { active: false };
+let focusLog = [];
+const fmtMins = (m) => (m >= 60 ? `${Math.floor(m / 60)}小时${m % 60 ? (m % 60) + '分' : ''}` : `${m}分钟`);
+const hmOf = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+function focusByTask() {
+  const map = {};
+  for (const f of focusLog) if (f.taskId) map[f.taskId] = (map[f.taskId] || 0) + (f.minutes || 0);
+  return map;
+}
+// 某天的专注分钟数（按开始时间算在哪天）
+const focusOnDay = (key) => focusLog.filter((f) => dayKey(new Date(f.start)) === key).reduce((n, f) => n + (f.minutes || 0), 0);
+function renderFocusStrip() {
+  const box = $('focusStrip');
+  box.replaceChildren();
+  box.classList.toggle('on', !!focusNow.active);
+  if (focusNow.active) {
+    const left = Math.max(0, focusNow.until - Date.now());
+    const main = el('div', 'fs-main');
+    main.append(el('b', '', `🧐 正在专注「${focusNow.title}」`), el('small', '', `${hmOf(new Date(focusNow.start))} 开始 · 到 ${hmOf(new Date(focusNow.until))} 结束 · 宠物在帮你盯着`));
+    const clock = el('div', 'fs-clock', `${pad2(Math.floor(left / 60000))}:${pad2(Math.floor((left % 60000) / 1000))}`);
+    const stop = el('button', '', '结束');
+    stop.onclick = () => window.api.focusStop();
+    box.append(main, clock, stop);
+    return;
+  }
+  const today = dayKey(new Date());
+  const mon = mondayOf(new Date());
+  const week = [...Array(7)].map((_, i) => dayKey(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)));
+  const mins = week.map(focusOnDay);
+  const total = mins.reduce((a, b) => a + b, 0);
+  const caught = focusLog.filter((f) => week.includes(dayKey(new Date(f.start)))).reduce((n, f) => n + (f.caught || 0), 0);
+  const main = el('div', 'fs-main');
+  main.append(el('b', '', `⏱ 今天专注 ${fmtMins(focusOnDay(today))}`), el('small', '', `本周 ${fmtMins(total)}` + (caught ? ` · 摸鱼被抓 ${caught} 次` : '') + ' · 在任务上点「▶ 专注」就能开工'));
+  const chart = el('div', 'fs-week');
+  const max = Math.max(60, ...mins);
+  week.forEach((k, i) => {
+    const col = el('div', k === today ? 'today' : '');
+    const bar = el('i');
+    bar.style.height = Math.round((mins[i] / max) * 28) + 'px';
+    col.title = `${'一二三四五六日'[i]}：${fmtMins(mins[i])}`;
+    col.append(bar, document.createTextNode('一二三四五六日'[i]));
+    chart.append(col);
+  });
+  const go = el('button', 'primary', '▶ 开始专注');
+  go.onclick = () => openFocus(null);
+  box.append(main, chart, go);
+}
+setInterval(() => focusNow.active && view === 'list' && renderFocusStrip(), 1000);
+window.api.onFocus((f) => {
+  focusNow = f || { active: false };
+  renderFocusStrip();
+});
+window.api.onFocusLog((l) => {
+  focusLog = l || [];
+  if (view === 'list') renderList();
+  if (view === 'cal' && calMode === 'week') renderWeek();
+  renderFocusStrip();
+});
+Promise.all([window.api.focusGet(), window.api.focusLogGet()]).then(([f, l]) => {
+  focusNow = f || { active: false };
+  focusLog = l || [];
+  renderFocusStrip();
+  if (view === 'list') renderList();
+});
+
+// 专注弹窗：时间轴（现在 → 接下来几小时）上画出日程、截止时间和这次专注的时段，按下一个日程自动建议时长
+let fmTask = null;
+let fmMinutes = 25;
+function scheduleAround(fromMs, toMs) {
+  // 今天和明天的日程（课程表 / 日程表），转成时间段
+  const out = [];
+  for (let i = 0; i < 2; i++) {
+    const d = new Date(fromMs);
+    d.setDate(d.getDate() + i);
+    const key = dayKey(d);
+    for (const c of coursesOnDate(courses, key)) {
+      const base = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const a = base + hm2min(c.start) * 60000;
+      const b = base + hm2min(c.end) * 60000;
+      if (b > fromMs && a < toMs) out.push({ name: c.name, a, b });
+    }
+  }
+  return out.sort((x, y) => x.a - y.a);
+}
+function suggestMinutes(t) {
+  const now = Date.now();
+  let m = +settings.focusMinutes || 25;
+  const next = scheduleAround(now, now + 6 * 3600000).find((e) => e.a > now);
+  if (next) {
+    const gap = Math.floor((next.a - now) / 60000) - 5; // 留 5 分钟准备
+    if (gap < m) m = Math.max(5, Math.floor(gap / 5) * 5);
+  }
+  return Math.min(Math.max(m, 5), 180);
+}
+function openFocus(t) {
+  fmTask = t;
+  fmMinutes = suggestMinutes(t);
+  $('fmTask').replaceChildren(document.createTextNode(t ? taskTitle(t) : '让宠物挑现在最该做的一件'));
+  if (t && t.due) $('fmTask').append(el('small', '', (isOverdue(t) ? '已逾期 · ' : '截止 ') + fmtDue(t.due)));
+  if (focusNow.active) $('fmTask').append(el('small', '', `正在专注「${focusNow.title}」，开始后会换成这件`));
+  $('fmPresets').replaceChildren(
+    ...[15, 25, 45, 60, 90].map((m) => {
+      const b = el('button', '', m + ' 分');
+      b.dataset.m = m;
+      b.onclick = () => setFocusMinutes(m);
+      return b;
+    }),
+  );
+  setFocusMinutes(fmMinutes);
+  $('focusModal').hidden = false;
+}
+function setFocusMinutes(m) {
+  fmMinutes = m;
+  $('fmRange').value = m;
+  $('fmMins').textContent = m;
+  const now = Date.now();
+  const end = now + m * 60000;
+  $('fmEnd').textContent = hmOf(new Date(end));
+  document.querySelectorAll('#fmPresets button').forEach((b) => b.classList.toggle('on', +b.dataset.m === m));
+  // 时间轴
+  const span = Math.min(Math.max(120, m + 60), 300) * 60000;
+  const to = now + span;
+  const pos = (ms) => ((Math.min(Math.max(ms, now), to) - now) / span) * 100;
+  const line = $('fmLine');
+  line.replaceChildren();
+  const evs = scheduleAround(now, to);
+  let clash = null;
+  for (const e of evs) {
+    const b = el('div', 'blk ev', `${hmOf(new Date(e.a))} ${e.name}`);
+    b.style.left = pos(e.a) + '%';
+    b.style.width = Math.max(pos(e.b) - pos(e.a), 1) + '%';
+    b.title = `${hmOf(new Date(e.a))}–${hmOf(new Date(e.b))} ${e.name}`;
+    line.append(b);
+    if (!clash && e.a < end && e.b > now) clash = e;
+  }
+  const me = el('div', 'blk me' + (clash ? ' clash' : ''), '专注');
+  me.style.left = '0%';
+  me.style.width = pos(end) + '%';
+  line.append(me);
+  if (fmTask && fmTask.due) {
+    const dm = new Date(fmTask.due).getTime();
+    if (dm > now && dm < to) {
+      const d = el('div', 'due');
+      d.style.left = pos(dm) + '%';
+      d.append(el('span', '', '截止'));
+      line.append(d);
+    }
+  }
+  for (let t = Math.ceil(now / 3600000) * 3600000; t < to; t += 3600000) {
+    const tk = el('div', 'tick', hmOf(new Date(t)));
+    tk.style.left = pos(t) + '%';
+    line.append(tk);
+  }
+  // 说明：撞日程了 / 下一个日程还有多久
+  const note = $('fmNote');
+  const next = evs.find((e) => e.a > now);
+  note.classList.toggle('warn', !!clash);
+  if (clash) note.textContent = clash.a <= now ? `现在正是「${clash.name}」的时间哦，确定要专注吗？` : `会和 ${hmOf(new Date(clash.a))} 的「${clash.name}」撞上，建议专注到 ${hmOf(new Date(clash.a - 5 * 60000))} 前`;
+  else if (next) note.textContent = `${hmOf(new Date(next.a))} 有「${next.name}」，专注完还有 ${fmtMins(Math.round((next.a - end) / 60000))} 空档`;
+  else note.textContent = '接下来没有别的日程，可以安心专注～';
+}
+$('fmRange').oninput = (e) => setFocusMinutes(+e.target.value);
+const closeFocus = () => ($('focusModal').hidden = true);
+$('fmClose').onclick = closeFocus;
+$('fmCancel').onclick = closeFocus;
+$('fmGo').onclick = () => {
+  window.api.focusStart(fmTask ? fmTask.id : null, fmMinutes);
+  closeFocus();
+};
 $('btnClear').onclick = () => confirm('确定清空所有已完成事项？') && window.api.clearDone();
 
 // ---------- 日历视图 ----------
@@ -486,7 +660,7 @@ function renderCalendar() {
   panel.append(head);
   const dayCourses = calShowCourses ? coursesOnDate(courses, selDay) : [];
   if (dayCourses.length) {
-    panel.append(el('div', 'day-sub', `🎓 课程 · ${dayCourses.length} 节`));
+    panel.append(el('div', 'day-sub', T('🎓 课程 · {n} 节', { n: dayCourses.length })));
     for (const c of dayCourses) panel.append(courseCard(c));
     panel.append(el('div', 'day-sub', `📝 待办 · ${items.length} 项`));
   }
@@ -535,7 +709,7 @@ function syncChrome() {
   $('cntDone').textContent = tasks.length - pending.length || '';
   document.querySelectorAll('.nav-row').forEach((x) =>
     x.classList.toggle('on', x.dataset.view === view && (!x.dataset.tab || x.dataset.tab === tab)));
-  $('viewTitle').textContent = view === 'list' ? (tab === 'done' ? '已完成' : '待办') : VIEW_TITLE[view];
+  $('viewTitle').textContent = view === 'list' ? (tab === 'done' ? '已完成' : '待办') : T(VIEW_TITLE[view]);
   let sub = '';
   if (view === 'list' && tab !== 'done') sub = pending.length ? `${pending.length} 项待办` + (over ? ` · ${over} 项已逾期` : '') : '全部清空';
   else if (view === 'list') sub = `${tasks.length - pending.length} 项`;
@@ -545,7 +719,7 @@ function syncChrome() {
   if (view !== 'list') $('btnClear').hidden = true;
 }
 function render() {
-  if (view === 'cal') renderCalendar();
+  if (view === 'cal') typeof calMode !== 'undefined' && calMode === 'week' ? renderWeek() : renderCalendar();
   else if (view === 'tt') renderTimetable();
   else if (view === 'list') renderList();
   syncChrome();
@@ -576,6 +750,8 @@ $('btnNew').onclick = () => {
 const ON_OFF = 'toggle';
 const SET_ROWS = {
   bubbleTheme: { label: '主题', type: 'select', options: [['light', '亮色'], ['dark', '暗色']] },
+  lang: { label: '🌐 语言 / Language', type: 'select', options: [['zh', '中文'], ['en', 'English']] },
+  userMode: { label: '👤 我是', desc: '学生：课程表、上课提醒；上班族：日程表、开会提醒', type: 'select', options: [['student', '学生'], ['work', '上班族']] },
   petHeight: { label: '宠物显示高度', desc: '像素', type: 'num', min: 80, max: 600 },
   bubblePos: { label: '对话框位置', desc: '放不下时自动换到另一侧', type: 'select', options: [['above', '优先在上方'], ['below', '优先在下方']] },
   bubbleWidth: { label: '对话框宽度', desc: '200–370，也可以拖对话框角上的按钮', type: 'num', min: 200, max: 370 },
@@ -584,7 +760,7 @@ const SET_ROWS = {
   dimEnabled: { label: '不悬停时变半透明', desc: '对话框和收音机', type: ON_OFF },
   cheerEnabled: { label: '打气小对话框', desc: '任务列表旁边', type: ON_OFF },
   cheerSeconds: { label: '打气话停留时间', desc: '秒，0 = 跟随任务对话框', type: 'num', min: 0, max: 600 },
-  radioEnabled: { label: '小收音机', desc: '待机 / 睡觉时在宠物旁控制音乐', type: ON_OFF },
+  radioEnabled: { label: '🎵 音乐控制条', desc: '有音乐 / 视频在放时，宠物脚下出现一条：歌名、上一首、暂停、下一首', type: ON_OFF },
   dueLeads: { label: '任务截止前提醒', desc: '分钟，逗号分隔，如 1440,60,15；到点另有一次', type: 'text', ph: '60,15' },
   nagMinutes: { label: '😤 死缠烂打', desc: '重要提醒没处理，每隔几分钟再催，0 = 不催', type: 'num', min: 0, max: 240 },
   overdueNagMinutes: { label: '逾期事项多久催一次', desc: '分钟，0 = 不催', type: 'num', min: 0, max: 600 },
@@ -617,12 +793,13 @@ const SET_CATS = [
   { id: 'common', icon: '⭐', name: '常用', about: '最常调的几项，在各自的分类里也能找到',
     sum: (s) => `${s.bubbleTheme === 'dark' ? '暗色' : '亮色'} · 截止前 ${s.dueLeads || '—'} 分 · 护眼 ${s.eyeMinutes} 分`,
     sections: [
+      { title: '我', rows: ['userMode', 'lang'] },
       { title: '外观', rows: ['bubbleTheme', 'petHeight'] },
       { title: '提醒', rows: ['dueLeads', 'eyeMinutes', 'waterMinutes', 'forceBreak'] },
       { title: '速记', rows: ['quickAddKey'] },
     ] },
   { id: 'remind', icon: '⏰', name: '提醒', about: '截止、上课、逾期什么时候提醒，怎么提醒',
-    sum: (s) => `截止前 ${s.dueLeads || '—'} 分 · 上课前 ${s.courseLead} 分 · 死缠烂打 ${s.nagMinutes ? s.nagMinutes + ' 分' : '关'}`,
+    sum: (s) => T('截止前 {a} 分 · 上课前 {b} 分 · 死缠烂打 {c}', { a: s.dueLeads || '—', b: s.courseLead, c: s.nagMinutes ? s.nagMinutes + ' 分' : '关' }),
     sections: [
       { title: '任务', rows: ['dueLeads', 'nagMinutes', 'overdueNagMinutes'] },
       { title: '课程', rows: ['courseLead'] },
@@ -699,7 +876,10 @@ function showSetCat(id) {
 document.querySelectorAll('#setOrbit .hub-tile, #setTabs button').forEach((b) => (b.onclick = () => showSetCat(b.dataset.cat)));
 
 const HK_TEXT = { busy: '⚠ 被别的软件占用了', invalid: '⚠ 写法不对' };
+let settings = {}; // 最近一次的设置（专注弹窗等要用）
 async function fillSettings(s) {
+  settings = s;
+  if (i18nSettings(s)) render(); // 语言或身份变了：重画
   document.documentElement.dataset.theme = s.bubbleTheme === 'dark' ? 'dark' : 'light';
   document.querySelectorAll('[data-key]').forEach((el) => {
     if (el === document.activeElement && el.type !== 'checkbox') return;
